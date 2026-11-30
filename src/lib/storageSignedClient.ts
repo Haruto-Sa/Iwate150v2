@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
-import { getPublicUrl, getSignedTtlSeconds, getStorageBucket, toStorageObjectPath } from "@/lib/storage";
+import { getBundledImageUrl, getPublicUrl, getSignedTtlSeconds, getStorageBucket, toStorageObjectPath } from "@/lib/storage";
 
 type AssetType = "image" | "model" | "generic";
 type StorageMode = "public" | "signed";
@@ -112,7 +112,7 @@ export async function resolveClientSignedStorageUrl(
   path: string | null | undefined,
   type: AssetType = "generic"
 ): Promise<string | null> {
-  if (!path) return null;
+  if (!path || getBundledImageUrl(path)) return null;
   if (getStorageMode() !== "signed") {
     return null;
   }

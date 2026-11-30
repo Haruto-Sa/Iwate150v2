@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { MunicipalStamps } from "@/components/stamps/MunicipalStamps";
 import Link from "next/link";
 import { CheckCircle2, Circle, MapPin, Stamp as StampIcon } from "lucide-react";
 import { PageHeading } from "@/components/ui/PageHeading";
@@ -37,6 +38,7 @@ export default function StampPage() {
           <Link href="/login?next=%2Fstamps" className="action-link">ログインしてスタンプを集める</Link>
         )}
       />
+      <MunicipalStamps />
       {collection.privateError && (
         <div className="space-y-3 rounded-2xl border border-app-danger/30 bg-app-danger-surface p-5">
           <p role="alert">{collection.privateError}</p>
@@ -65,7 +67,7 @@ export default function StampPage() {
               role="status"
               className="rounded-2xl border border-app-warning/30 bg-app-warning-surface p-5 text-sm leading-7"
             >
-              <p>サンプル表示中。収集・保存・詳細表示はできません。</p>
+              <p>スポットはサンプル表示中。スポットの収集・保存・詳細表示はできません。</p>
               <Button
                 variant="outline"
                 className="mt-3"

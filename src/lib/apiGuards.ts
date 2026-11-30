@@ -1,4 +1,5 @@
 import "server-only";
+import { getAuthOrigin } from "./authOrigin";
 
 /**
  * APIの既知の失敗。
@@ -13,14 +14,13 @@ export class ApiError extends Error {
 }
 
 /**
- * Auth.jsと同じURL設定の優先順位で送信元を比較する。両URL未設定時は既存のrequest URL基準を維持する。
+ * 正規URL設定から送信元を比較する。ProductionではHostヘッダーへフォールバックしない。
  * @param request - HTTP request
  * @returns なし
  * @example assertSameOrigin(request);
  */
 export function assertSameOrigin(request: Request): void {
-  const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
-  const expectedOrigin = authUrl ? new URL(authUrl).origin : new URL(request.url).origin;
+  const expectedOrigin = getAuthOrigin(request.url);
   if (request.headers.get("origin") !== expectedOrigin) throw new ApiError(403, "送信元を確認できません。");
 }
 

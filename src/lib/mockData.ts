@@ -142,3 +142,6 @@ export const mockFavorites: Favorite[] = [];
 
 /** 接続障害時の閲覧専用スタンプ対象。実データのIDと一致しても保存しない。 */
 export const mockStampCatalog: StampCatalog = { spots: mockSpots, cities: mockCities, isSample: true };
+
+/** 本人記録のテスト用初期値。通信障害のフォールバックとしては使わない。 */
+export const mockMunicipalStamps: import("./types").MunicipalStamp[] = [];

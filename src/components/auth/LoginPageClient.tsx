@@ -1,5 +1,6 @@
 "use client";
 
+import { safeLoginPath } from "@/lib/authOrigin";
 import { PageHeading } from "@/components/ui/PageHeading";
 
 import Link from "next/link";
@@ -28,7 +29,7 @@ export function LoginPageClient() {
   const [message, setMessage] = useState<string | null>(null);
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
 
-  const nextPath = useMemo(() => searchParams.get("next") || "/", [searchParams]);
+  const nextPath = useMemo(() => safeLoginPath(searchParams.get("next")), [searchParams]);
   const magicLinkSent = searchParams.get("sent") === "1";
 
   useEffect(() => {

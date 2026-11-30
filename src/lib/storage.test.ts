@@ -96,3 +96,20 @@ it("サーバーのバケットとTTLはモジュール読み込み時の設定�
   expect(signing.from).toHaveBeenCalledWith("initial");
   expect(signing.sign).toHaveBeenCalledWith("images/a.jpg", 43200);
 });
+
+
+describe("同梱画像の障害時表示", () => {
+  it("Supabase設定があっても同梱画像はローカルで表示する", async () => {
+    const storage = await loadStorage({ NEXT_PUBLIC_SUPABASE_URL: "https://storage.example" });
+    expect(storage.getImageUrl("images/genres/History.jpg")).toBe("/images/genres/History.jpg");
+    expect(storage.getImageUrl("https://storage.example/storage/v1/object/public/iwate150data/images/genres/History.jpg")).toBe("/images/genres/History.jpg");
+    expect(storage.getImageUrl("https://foreign.example/storage/v1/object/public/iwate150data/images/genres/History.jpg")).toContain("https://foreign.example/");
+    expect(storage.getImageUrl("images/not-bundled.jpg")).toContain("https://storage.example/");
+  });
+  it("signed設定でも同梱画像には署名APIを呼ばない", async () => {
+    vi.stubGlobal("window", undefined);
+    const storage = await loadStorage({ NEXT_PUBLIC_SUPABASE_URL: "https://storage.example", NEXT_PUBLIC_SUPABASE_STORAGE_MODE: "signed", NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-only" });
+    expect(await storage.resolveServerStorageUrl("images/genres/History.jpg", "image")).toBe("/images/genres/History.jpg");
+    expect(signing.sign).not.toHaveBeenCalled();
+  });
+});

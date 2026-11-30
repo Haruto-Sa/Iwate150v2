@@ -3,6 +3,9 @@ import { mockStampCatalog } from "../src/lib/mockData";
 
 // 認証済みUIは本人APIを差し替える。PWAと実サーバー認可は既存の専用テストを維持する。
 test.use({ serviceWorkers: "block" });
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/me/municipal-stamps", route => route.fulfill({ json: { items: [] } }));
+});
 
 test("未ログインで県内の対象を閲覧し、位置情報拒否後も一覧を利用できる", async ({
   page,
@@ -34,7 +37,7 @@ test("未ログインで県内の対象を閲覧し、位置情報拒否後も�
     page.getByRole("link", { name: "ログインしてスタンプを集める" }),
   ).toHaveAttribute("href", "/login?next=%2Fstamps");
   await expect(page.getByRole("progressbar")).toHaveCount(0);
-  await page.getByText("盛岡市", { exact: true }).click();
+  await page.locator("summary").getByText("盛岡市", { exact: true }).click();
   await expect(
     page.getByRole("link", { name: "盛岡城跡公園", exact: true }),
   ).toHaveCount(0);
@@ -245,7 +248,7 @@ test("ログイン後もサンプル対象は本人の進捗と混ぜず収集�
   await expect(popup).toBeVisible();
   await expect(popup.getByRole("link", { name: "詳細を見る" })).toHaveCount(0);
   await expect(popup.locator("img")).toHaveCount(0);
-  await page.getByText("盛岡市", { exact: true }).click();
+  await page.locator("summary").getByText("盛岡市", { exact: true }).click();
   await expect(page.getByRole("link", { name: "盛岡城跡公園", exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
 });

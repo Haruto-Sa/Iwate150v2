@@ -1,3 +1,5 @@
+import bundledImages from "@/data/bundled-images.json";
+
 /**
  * Supabase Storage URL helper
  *
@@ -103,6 +105,30 @@ export function decodeURIComponentSafe(value: string): string {
   }
 }
 
+const bundledImagePaths = new Map(bundledImages.map((path) => [encodeStoragePath(path), `/${path.split("/").map(encodeURIComponent).join("/")}`]));
+
+/**
+ * 同梱済み画像をアプリから配信する。外部ホストや別バケットは置換しない。
+ * @param path - DBの相対パスまたは設定済みStorageの公開/署名URL
+ * @returns 実在する同梱画像のURL。対象外ならnull
+ * @example getBundledImageUrl("images/genres/History.jpg");
+ */
+export function getBundledImageUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  let key = path.replace(/^\//, "");
+  if (/^https?:\/\//.test(path)) {
+    if (!SUPABASE_URL) return null;
+    try {
+      const url = new URL(path);
+      if (url.origin !== new URL(SUPABASE_URL).origin) return null;
+      const prefix = ["public", "sign"].map((mode) => `/storage/v1/object/${mode}/${BUCKET_NAME}/`).find((value) => url.pathname.startsWith(value));
+      if (!prefix) return null;
+      key = url.pathname.slice(prefix.length);
+    } catch { return null; }
+  }
+  return bundledImagePaths.get(encodeStoragePath(key)) ?? null;
+}
+
 /**
  * Build public URL for a Storage asset.
  * @param path - Path in storage (e.g., "images/spots/foo.jpg") or local path (e.g., "/images/foo.jpg")
@@ -114,6 +140,8 @@ export function getPublicUrl(
   _type: "image" | "model" | "generic" = "generic"
 ): string | null {
   if (!path) return null;
+  const bundled = getBundledImageUrl(path);
+  if (bundled) return bundled;
 
   // If path already starts with http(s), return as-is
   if (path.startsWith("http://") || path.startsWith("https://")) {

@@ -145,3 +145,12 @@ export type AdminEventListItem = Event & {
 
 /** 公開スタンプ対象。サンプルは本人の進捗計算・保存に使用しない。 */
 export type StampCatalog = { spots: Spot[]; cities: City[]; isSample: boolean };
+
+/** 本人限定の市町村スタンプ。地点は同意時のみ約100m単位で保持する。 */
+export interface MunicipalStamp {
+  id: number;
+  municipality_code: string;
+  collected_on: string;
+  approximate_lat: number | null;
+  approximate_lng: number | null;
+}

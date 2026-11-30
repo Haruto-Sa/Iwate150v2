@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers";
+import { authRedirect } from "@/lib/authOrigin";
 import { oauthIdentity } from "@/lib/oauthIdentity";
 import { syncAppUserFromIdentity } from "@/lib/authServer";
 
@@ -18,6 +19,7 @@ function buildProviders(): Provider[] {
   if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
     providers.push(
       Google({
+        checks: ["pkce", "state", "nonce"],
         allowDangerousEmailAccountLinking: false,
       })
     );
@@ -26,6 +28,7 @@ function buildProviders(): Provider[] {
   if (process.env.AUTH_GITHUB_ID && process.env.AUTH_GITHUB_SECRET) {
     providers.push(
       GitHub({
+        checks: ["pkce", "state"],
         allowDangerousEmailAccountLinking: false,
       })
     );
@@ -35,9 +38,11 @@ function buildProviders(): Provider[] {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  trustHost: true,
+  // NextAuthの旧URL設定も信頼済み設定として扱う。API入口で形式・originを検証する。
+  trustHost: process.env.NEXTAUTH_URL ? true : undefined,
   session: {
     strategy: "jwt",
+    maxAge: 14 * 24 * 60 * 60,
   },
   pages: {
     signIn: "/login",
@@ -45,6 +50,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   providers: buildProviders(),
   callbacks: {
+    /**
+     * ログイン後の遷移先を同一サイトに限定する。
+     * @param params - 遷移先と正規URL
+     * @returns 検証済み遷移先
+     * @example await callbacks.redirect({ url: "/favorites", baseUrl: "https://app.example" });
+     */
+    async redirect({ url, baseUrl }) { return authRedirect(url, baseUrl); },
     /**
      * 認証トークンからプロフィールを除き、サインイン時だけ本人識別子とロールを同期する。
      *

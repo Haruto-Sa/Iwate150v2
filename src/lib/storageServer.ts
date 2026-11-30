@@ -55,7 +55,7 @@ export async function resolveServerStorageUrl(
   type: "image" | "model" | "generic" = "generic"
 ): Promise<string | null> {
   const publicUrl = getPublicUrl(path, type);
-  if (!path || !SIGNED_MODE) return publicUrl;
+  if (!path || !SIGNED_MODE || publicUrl?.startsWith("/")) return publicUrl;
 
   const objectPath = toStorageObjectPath(path);
   if (!objectPath) return publicUrl;

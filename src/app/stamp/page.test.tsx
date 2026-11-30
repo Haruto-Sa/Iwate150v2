@@ -9,6 +9,9 @@ const api = vi.hoisted(() => ({
   fetchStampCatalog: vi.fn(),
   fetchUserStamps: vi.fn(),
   createStamp: vi.fn(),
+  fetchMunicipalStamps: vi.fn(),
+  collectMunicipalStamp: vi.fn(),
+  deleteMunicipalStamp: vi.fn(),
 }));
 vi.mock("@/components/auth/SessionProvider", () => ({
   useAuthSession: () => session(),
@@ -50,6 +53,7 @@ function position(lat = 39.7, accuracy = 10): GeolocationPosition {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.fetchMunicipalStamps.mockResolvedValue([]);
   session.mockReturnValue({ user: null, status: "unauthenticated" });
   api.fetchStampCatalog.mockResolvedValue({
     spots: [spot],
@@ -89,7 +93,7 @@ describe("公開スタンプマップと本人収集", () => {
       }),
     ).toBeDisabled();
     expect(screen.queryByText("1 / 1スポット取得")).toBeNull();
-    await userEvent.click(screen.getByText("盛岡市"));
+    await userEvent.click(screen.getByText("盛岡市", { selector: "summary span" }));
     expect(screen.queryAllByRole("link", { name: spot.name })).toHaveLength(0);
     expect(screen.getAllByText(spot.name)).toHaveLength(2);
     expect(api.createStamp).not.toHaveBeenCalled();
@@ -105,7 +109,7 @@ describe("公開スタンプマップと本人収集", () => {
       screen.getByRole("link", { name: "ログインしてスタンプを集める" }),
     ).toHaveAttribute("href", "/login?next=%2Fstamps");
     expect(geo).not.toHaveBeenCalled();
-    await user.click(screen.getByText("盛岡市"));
+    await user.click(screen.getByText("盛岡市", { selector: "summary span" }));
     expect(screen.getByRole("link", { name: spot.name })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "位置情報を取得" }));
     expect(
@@ -198,7 +202,7 @@ describe("公開スタンプマップと本人収集", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "地図と対象一覧はそのまま閲覧できます",
     );
-    expect(screen.getByText("盛岡市")).toBeVisible();
+    expect(screen.getByText("盛岡市", { selector: "summary span" })).toBeVisible();
     expect(api.createStamp).not.toHaveBeenCalled();
   });
 

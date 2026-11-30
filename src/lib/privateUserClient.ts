@@ -156,3 +156,20 @@ export async function fetchStampCatalog(): Promise<StampCatalog> {
     controller.abort();
   }
 }
+
+/** @param identity - 開始時の本人ID @returns 本人の市町村記録 @example fetchMunicipalStamps(user.id); */
+export async function fetchMunicipalStamps(identity: string): Promise<import("./types").MunicipalStamp[]> {
+  const result = await requestPrivateData<{items: import("./types").MunicipalStamp[]}>("municipal-stamps", identity);
+  return result.items;
+}
+/** @param identity - 本人ID @param fix - 明示取得した測位 @param saveLocation - 地点保存の同意 @returns 保存確認済み記録 @example collectMunicipalStamp(id, position, false); */
+export async function collectMunicipalStamp(identity: string, fix: GeolocationPosition, saveLocation: boolean): Promise<import("./types").MunicipalStamp> {
+  const result = await requestPrivateData<{item: import("./types").MunicipalStamp}>("municipal-stamps", identity, "POST", {
+    lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: fix.coords.accuracy, timestamp: fix.timestamp, saveLocation,
+  });
+  return result.item;
+}
+/** @param identity - 本人ID @param municipalityCode - 削除する市町村 @returns 完了 @example deleteMunicipalStamp(id, "03201"); */
+export async function deleteMunicipalStamp(identity: string, municipalityCode: string): Promise<void> {
+  await requestPrivateData("municipal-stamps", identity, "DELETE", { municipalityCode });
+}

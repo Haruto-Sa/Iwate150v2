@@ -49,6 +49,9 @@ if (supabaseUrl) {
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  outputFileTracingIncludes: {
+    "/api/me/municipal-stamps": ["./data/municipalities/iwate-2026.json.gz"],
+  },
   turbopack: {},
   images: {
     remotePatterns,

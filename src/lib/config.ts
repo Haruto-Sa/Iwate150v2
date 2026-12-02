@@ -24,7 +24,7 @@ export const FAVORITES_PATH = "/favorites";
 export const OFFLINE_PATH = "/offline";
 
 // Map settings (Leaflet / OSM)
-export const MAP_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+export const MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const MAP_TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 export const IWATE_CENTER = { lat: 39.7036, lng: 141.1527 };
 export const MORIOKA_STATION = { lat: 39.7017, lng: 141.1365 };

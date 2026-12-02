@@ -18,6 +18,7 @@ import { getSpotHref } from "@/lib/spotRoutes";
 
 type Props = {
   spots: Spot[];
+  isSample?: boolean;
   focusSpotId?: number | null;
 };
 
@@ -79,7 +80,7 @@ function buildNearbyByExpandingRadius(
  * @example
  * <SpotSurface spots={spots} />
  */
-export function SpotSurface({ spots, focusSpotId = null }: Props) {
+export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Props) {
   const { requestNavigation, confirmation } = useExternalNavigation("Google Mapsでルート検索を開きます");
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>(MORIOKA_STATION);
@@ -206,6 +207,7 @@ export function SpotSurface({ spots, focusSpotId = null }: Props) {
       {confirmation}
       <PageHeading title="地図" actions={<PageShortcut target="favorites" />} />
 
+      {isSample && <p role="status" className="text-sm text-app-ink-muted">スポット情報を取得できないため、サンプルを表示しています。</p>}
       <div className="rounded-2xl border border-app-line/15 bg-app-surface p-4">
         {hasSpots ? (
           <>
@@ -293,23 +295,23 @@ export function SpotSurface({ spots, focusSpotId = null }: Props) {
                 {routeNotice}
               </div>
             )}
-
-            <div className="mt-4 overflow-hidden rounded-2xl border border-app-line/10">
-              <LeafletMap
-                center={mapCenter}
-                zoom={9}
-                spots={displaySpots}
-                showUser
-                userPosition={userPos}
-                onRouteRequest={handleRouteRequest}
-              />
-            </div>
           </>
         ) : (
           <div className="rounded-2xl border border-dashed border-app-line/15 bg-app-surface/70 px-4 py-8 text-center text-sm text-app-ink-muted">
             地図に表示できるスポットを準備しています。検索からも旅先を探せます。
           </div>
         )}
+        <div className="mt-4 overflow-hidden rounded-2xl border border-app-line/10">
+          <LeafletMap
+            center={mapCenter}
+            zoom={9}
+            spots={displaySpots}
+            showDetailLinks={!isSample}
+            showUser
+            userPosition={userPos}
+            onRouteRequest={handleRouteRequest}
+          />
+        </div>
       </div>
 
       <SectionTitle
@@ -327,12 +329,12 @@ export function SpotSurface({ spots, focusSpotId = null }: Props) {
             >
               <p className="line-clamp-2 text-sm text-app-ink/80">{spot.description}</p>
               <div className="mt-3 flex items-center gap-3">
-                <a
+                {!isSample && <a
                   href={getSpotHref(spot)}
                   className="inline-flex items-center gap-2 text-xs text-app-accent-ink underline underline-offset-4"
                 >
                   詳細を見る
-                </a>
+                </a>}
                 <Button
                   variant="outline"
                   size="sm"

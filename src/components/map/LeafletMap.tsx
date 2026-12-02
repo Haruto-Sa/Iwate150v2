@@ -86,7 +86,8 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
         map.fitBounds(bounds, {
           animate: false,
           padding: [24, 24],
-          maxZoom: 14,
+          // 近接スポットを選びやすい縮尺まで拡大する。
+          maxZoom: 16,
         });
       }, [fitKey, map]);
 
@@ -150,6 +151,7 @@ export function LeafletMap({
   stampProgressKnown = false,
 }: Props) {
   const [tileFailed, setTileFailed] = useState(false);
+  const [tileAttempt, setTileAttempt] = useState(0);
   const markers = useMemo(() => spots ?? [], [spots]);
   const [locatedUserPos, setLocatedUserPos] = useState<{ lat: number; lng: number } | null>(
     null,
@@ -273,7 +275,7 @@ export function LeafletMap({
         keyboard={!embedded}
         zoomControl={!embedded}
       >
-        <TileLayer url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} eventHandlers={embedded ? { tileerror: () => setTileFailed(true) } : undefined} />
+        <TileLayer key={tileAttempt} url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} eventHandlers={{ tileerror: () => setTileFailed(true) }} />
         <AutoFitMapView points={fitPoints} fitKey={fitKey} />
         {markers.map((spot) => {
           const imagePath = showImages
@@ -355,8 +357,11 @@ export function LeafletMap({
           </MapMarker>
         )}
       </MapContainer>
-      {embedded && tileFailed && (
-        <p role="status" className="absolute inset-x-3 top-3 z-[1000] rounded-lg bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">地図を読み込めません。ルート検索をご利用ください。</p>
+      {tileFailed && (
+        <div className="absolute inset-x-3 top-3 z-[1000] rounded-lg bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">
+          <p role="status">地図を読み込めません。ルート検索をご利用ください。</p>
+          <Button size="sm" variant="outline" onClick={() => { setTileFailed(false); setTileAttempt(value => value + 1); }}>地図を再読み込み</Button>
+        </div>
       )}
     </div>
   );

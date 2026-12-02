@@ -73,3 +73,15 @@ describe("Mapのルート検索", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+it("公開スポットが空でも地図を表示する", () => {
+  render(<SpotSurface spots={[]} />);
+  expect(screen.getByLabelText("マーカー操作")).toBeInTheDocument();
+});
+
+it("サンプルを明示し、実データの詳細へのリンクを作らない", () => {
+  render(<SpotSurface spots={[spot]} isSample />);
+  expect(screen.getByRole("status")).toHaveTextContent("サンプル");
+  expect(screen.queryByRole("link", { name: "詳細を見る" })).not.toBeInTheDocument();
+  expect(screen.getByLabelText("マーカー操作")).toBeInTheDocument();
+});

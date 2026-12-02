@@ -29,7 +29,7 @@ test.describe("地図の通信障害", () => {
   test("タイル障害時も所在地の代替操作を利用できる", async ({ page }) => {
     // 登録APIだけを遮断するとSerwistの登録が中途半端になるため、非対応環境として検証する。
     await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
-    await page.route("**/*.tile.openstreetmap.org/**", (route) => route.fulfill({ status: 503, contentType: "text/plain", body: "Tile unavailable" }));
+    await page.route("**/tile.openstreetmap.org/**", (route) => route.fulfill({ status: 503, contentType: "text/plain", body: "Tile unavailable" }));
     await page.goto("/spots/1");
     await expect(page.getByRole("status").filter({ hasText: "地図を読み込めません" })).toBeVisible();
     await page.getByRole("button", { name: "ルート検索", exact: true }).click();

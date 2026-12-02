@@ -77,6 +77,11 @@ test.describe("OSMタイルの再読み込み", () => {
     await expect(page.getByText("地図を読み込めません。ルート検索をご利用ください。")).toHaveCount(0);
     await expect.poll(() => page.locator(".leaflet-tile-loaded").count()).toBeGreaterThan(0);
     await expect(page.getByTitle("盛岡城跡公園", { exact: true })).toBeVisible();
+    // 近接スポットの印が重なるため、利用者と同じ拡大操作で選べる間隔にする。
+    for (let step = 0; step < 4; step += 1) {
+      await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+      await expect(page.locator(".leaflet-zoom-anim")).toHaveCount(0);
+    }
     await page.getByTitle("盛岡城跡公園", { exact: true }).click();
     await expect(page.locator(".leaflet-popup").getByRole("button", { name: "ルート検索" })).toBeVisible();
   });

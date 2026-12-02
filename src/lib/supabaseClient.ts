@@ -245,10 +245,17 @@ export async function fetchGenres(): Promise<Genre[]> {
  * await fetchSpots({ fallback: "empty" });
  */
 export async function fetchSpots(options: FetchSpotsOptions = {}): Promise<Spot[]> {
-  const fallbackMode = options.fallback ?? "mock";
-  if (!client) {
-    return fallbackMode === "empty" ? [] : getPublicMockSpots();
-  }
+  const catalog = await fetchSpotCatalog();
+  return options.fallback === "empty" && catalog.isSample ? [] : catalog.spots;
+}
+
+/**
+ * 公開スポットとサンプル利用状態を取得する。正常な空一覧はサンプルで置き換えない。
+ * @returns 公開スポットと接続失敗時のサンプル表示フラグ
+ * @example const { spots, isSample } = await fetchSpotCatalog();
+ */
+export async function fetchSpotCatalog(): Promise<{ spots: Spot[]; isSample: boolean }> {
+  if (!client) return { spots: getPublicMockSpots(), isSample: true };
   const { data, error } = await client
     .from("spots")
     .select("*")
@@ -262,9 +269,9 @@ export async function fetchSpots(options: FetchSpotsOptions = {}): Promise<Spot[
     .limit(500);
   if (error) {
     console.warn("[supabase] spots fetch error, fallback to mock", error);
-    return fallbackMode === "empty" ? [] : getPublicMockSpots();
+    return { spots: getPublicMockSpots(), isSample: true };
   }
-  return (data ?? []) as Spot[];
+  return { spots: (data ?? []) as Spot[], isSample: false };
 }
 
 export async function fetchSpot(id: number): Promise<Spot | null> {

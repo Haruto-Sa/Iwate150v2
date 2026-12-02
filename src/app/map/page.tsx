@@ -1,4 +1,4 @@
-import { fetchSpots } from "@/lib/supabaseClient";
+import { fetchSpotCatalog } from "@/lib/supabaseClient";
 import { SpotSurface } from "@/components/spot/SpotSurface";
 import { buildPageMetadata } from "@/lib/seo";
 
@@ -24,11 +24,11 @@ export default async function MapPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const spots = await fetchSpots({ fallback: "empty" });
+  const { spots, isSample } = await fetchSpotCatalog();
   const resolved = await searchParams;
   const focusParam = resolved?.focus;
   const focusValue = Array.isArray(focusParam) ? focusParam[0] : focusParam;
   const focusSpotId = Number(focusValue);
   const safeFocusId = Number.isFinite(focusSpotId) && focusSpotId > 0 ? focusSpotId : null;
-  return <SpotSurface spots={spots} focusSpotId={safeFocusId} />;
+  return <SpotSurface spots={spots} isSample={isSample} focusSpotId={safeFocusId} />;
 }

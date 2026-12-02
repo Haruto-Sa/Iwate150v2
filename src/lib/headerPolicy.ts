@@ -26,7 +26,7 @@ export function buildObservedHeaderPolicy(options: { supabaseUrl?: string; faceM
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://va.vercel-scripts.com ${faceMesh}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: https://*.tile.openstreetmap.org https://unpkg.com ${supabase}`,
+    `img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com ${supabase}`,
     "font-src 'self' data:",
     `connect-src 'self' ${supabase} ${faceMesh}`,
     "worker-src 'self' blob:",

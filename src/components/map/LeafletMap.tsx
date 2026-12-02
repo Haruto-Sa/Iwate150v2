@@ -86,7 +86,8 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
         map.fitBounds(bounds, {
           animate: false,
           padding: [24, 24],
-          maxZoom: 14,
+          // 近接スポットを選びやすい縮尺まで拡大する。
+          maxZoom: 16,
         });
       }, [fitKey, map]);
 

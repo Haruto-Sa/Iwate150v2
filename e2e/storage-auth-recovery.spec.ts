@@ -2,12 +2,15 @@ import { expect, test } from "@playwright/test";
 
 test("公開検索の写真は実際に読み込める", async ({ page }) => {
   await page.goto("/search");
-  const images = page.locator('img[src*="_next/image"]');
-  await expect(images.first()).toBeVisible();
-  await expect.poll(async () => images.evaluateAll(nodes => nodes.filter(node => {
-    const image = node as HTMLImageElement;
-    return image.complete && image.naturalWidth > 0;
-  }).length)).toBeGreaterThan(0);
+  await page.getByRole("dialog", { name: "検索の使い方" }).getByRole("button", { name: "検索を始める" }).click();
+  const image = page.locator('img[src*="_next/image"]').first();
+  // 遅延読み込みは画像を表示領域へ入れてから検証する。
+  await image.scrollIntoViewIfNeeded();
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate(node => {
+    const element = node as HTMLImageElement;
+    return element.complete && element.naturalWidth > 0;
+  })).toBe(true);
   const response = await page.request.get("/images/genres/History.jpg");
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toContain("image/");

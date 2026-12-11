@@ -164,7 +164,7 @@ export async function loadCameraModel(id: string, modelUrl: string, mtlUrl: stri
   // MTLの外部画像も同じAbortSignal・サイズ上限で所有する。
   const textureLoader = new THREE.TextureLoader(manager);
   textureLoader.load = (url, onLoad, _onProgress, onError) => {
-    const texture = new THREE.Texture();
+    const texture: ReturnType<THREE.TextureLoader["load"]> = new THREE.Texture();
     manager.itemStart(url);
     void readAsset(url, controller.signal).then((data) => decodeTexture(data, controller.signal)).then((image) => {
       controller.signal.throwIfAborted();

@@ -14,7 +14,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  playwright-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Resolve the matching Playwright image
+        id: image
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).devDependencies['@playwright/test'];
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Pin @playwright/test to an exact stable version');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `image=mcr.microsoft.com/playwright:v${version}-noble\n`);
+          NODE
+
   playwright:
+    needs: playwright-image
     name: playwright (${{ matrix.project }}, ${{ matrix.shard }}/${{ matrix.total }})
     strategy:
       fail-fast: false
@@ -30,7 +48,7 @@ jobs:
     timeout-minutes: 15
     # bun.lockのPlaywrightと揃え、毎回のOS依存ダウンロードを避ける。
     container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      image: ${{ needs.playwright-image.outputs.image }}
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7

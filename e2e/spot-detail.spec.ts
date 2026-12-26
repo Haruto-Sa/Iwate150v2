@@ -42,13 +42,17 @@ test("遠方のスポットを広げても指定地点が中央に残り、現�
   await expect(page).toHaveURL(/\/map\?focus=2$/);
   const marker = page.getByTitle("中尊寺 金色堂", { exact: true });
   await expect(marker).toBeVisible();
-  /** 指定ピンの位置と縮尺を確認する。@returns 中央に拡大表示中か @example await isFocused(); */
-  const isFocused = () => marker.evaluate(pin => {
-    const map = pin.closest(".leaflet-container")!;
+  /** 指定ピンの位置と縮尺を確認する。@returns 中央に拡大表示中か。地図の再生成中はnull @example await isFocused(); */
+  const isFocused = () => page.evaluate(() => {
+    // 全域表示の切替で地図ごと再生成されるため、同じ描画時点の地図とピンを参照する。
+    const map = document.querySelector(".leaflet-container");
+    const pin = map?.querySelector('.leaflet-marker-icon[title="中尊寺 金色堂"]');
+    if (!map || !pin) return null;
     const bounds = map.getBoundingClientRect();
     const point = pin.getBoundingClientRect();
     // ピンの先端が中央にあり、実際の表示タイルも街区レベルまで拡大されている。
-    const tiles = Array.from(map.querySelectorAll<HTMLImageElement>(".leaflet-tile"));
+    const tiles = Array.from(map.querySelectorAll<HTMLImageElement>(".leaflet-tile[src]"));
+    if (!bounds.width || !bounds.height || !point.width || !point.height || !tiles.length) return null;
     return Math.abs(point.bottom - (bounds.top + bounds.height / 2)) <= 2 &&
       Math.abs(point.left + point.width / 2 - (bounds.left + bounds.width / 2)) <= 2 &&
       tiles.some(tile => Number(new URL(tile.src).pathname.split("/")[1]) >= 14);
@@ -57,7 +61,9 @@ test("遠方のスポットを広げても指定地点が中央に残り、現�
   const all = page.getByRole("checkbox", { name: "すべての観光地を表示する" });
   await all.check();
   // 全域へ切り替わり、内陸の中尊寺と沿岸寄りの龍泉洞が同時に地図内へ収まるのを待つ。
-  await expect.poll(() => page.locator(".leaflet-container").evaluate(map => {
+  await expect.poll(() => page.evaluate(() => {
+    const map = document.querySelector(".leaflet-container");
+    if (!map) return null;
     const bounds = map.getBoundingClientRect();
     return ["中尊寺 金色堂", "龍泉洞"].every(title => {
       const pin = map.querySelector(`[title="${title}"]`)?.getBoundingClientRect();

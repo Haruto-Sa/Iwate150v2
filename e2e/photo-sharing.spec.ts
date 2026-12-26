@@ -62,7 +62,7 @@ test("最新の編集画像を添付し、縦横比を保ったまま共有す�
   const share = page.getByRole("button", { name: "写真を添付して共有" });
   await expect(share).toBeEnabled();
   await share.click();
-  await expect(page.getByRole("status")).toContainText("写真を共有先に渡しました");
+  await expect(page.getByRole("status")).toContainText("共有メニューを閉じました");
   const first = await page.evaluate(() => JSON.parse(sessionStorage.getItem("lastSharedPhoto")!));
   expect(first).toMatchObject({ keys: ["files"], name: "iwate-memory.png", type: "image/png", width: 800, height: 600 });
 
@@ -94,8 +94,15 @@ test("ファイル共有非対応でもPNGを保存できる", async ({ page }) 
   });
   await page.goto("/camera/edit");
   await expect(page.getByText(/このブラウザでは写真付きの共有/)).toBeVisible();
+  await page.getByText("画像を表示して保存", { exact: true }).click();
+  const preview = page.getByRole("img", { name: "保存用の編集済み写真" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveJSProperty("naturalWidth", 300);
+  await expect(preview).toHaveJSProperty("naturalHeight", 400);
+  const link = page.getByRole("link", { name: "ファイルをダウンロード", exact: true });
+  await expect(preview).toHaveAttribute("src", (await link.getAttribute("href"))!);
   const downloadEvent = page.waitForEvent("download");
-  await page.getByRole("link", { name: "写真を保存", exact: true }).click();
+  await link.click();
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe("iwate-memory.png");
   expect(await download.failure()).toBeNull();

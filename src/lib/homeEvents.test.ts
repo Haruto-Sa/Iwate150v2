@@ -24,3 +24,9 @@ it("座標不明のサンプルも一覧に残し、同一会場は一つのマ�
   expect(venues).toHaveLength(1);
   expect(venues[0].events.map(e => e.title)).toEqual(["展示2", "展覧会"]);
 });
+
+it("会場もタイトルも同じ別会期は残し、同じ公式URLの延期前の情報は取り除く", () => {
+  const later = { id: 12, title: exhibition.title, location: "岩手県立美術館", start_date: "2027-03-10" };
+  expect(homeEvents([later], "2026-12-30", source)).toHaveLength(2);
+  expect(homeEvents([{ ...later, officialUrl: exhibition.url }], "2026-12-30", source)).toHaveLength(1);
+});

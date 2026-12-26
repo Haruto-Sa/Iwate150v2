@@ -21,10 +21,15 @@ export type HomeEvent = Event & {
  */
 export function homeEvents(catalog: HomeEvent[], today = getCurrentDateKey(), source = snapshot): HomeEvent[] {
   const byUrl = new Map(source.events.map(row => [row.url, row]));
-  const titles = new Set(source.events.map(row => row.title.normalize("NFKC").trim()));
+
   const rows = new Map<number, HomeEvent>();
   for (const event of catalog) {
-    if (titles.has(event.title.normalize("NFKC").trim()) && event.location?.includes("岩手県立美術館")) continue;
+    // 別会期の同名展は残す。公式URLが一致する場合は延期前の日程も置き換える。
+    if (event.officialUrl && byUrl.has(event.officialUrl)) continue;
+    if (event.location?.includes("岩手県立美術館") && source.events.some(row =>
+      row.title.normalize("NFKC").trim() === event.title.normalize("NFKC").trim() &&
+      event.start_date && event.start_date <= row.end_date && (event.end_date ?? event.start_date) >= row.start_date
+    )) continue;
     const { id, title, location, start_date, end_date, city_id, lat, lng, sample } = event;
     rows.set(id, { id, title: sample ? "【サンプル】" + title : title, location, start_date, end_date, city_id, lat, lng, sample });
   }

@@ -1,3 +1,4 @@
+import { homeEvents, type HomeEvent } from "./homeEvents";
 import { normalizePage, normalizePageSize, buildPagedResult, type PagedResult } from "./paging";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { IWATE_PUBLIC_BOUNDS } from "./config";
@@ -323,7 +324,7 @@ export async function fetchEvents(options: FetchEventsOptions = {}): Promise<Eve
     return typeof options.limit === "number" ? base.slice(0, options.limit) : base;
   }
 
-  if (!client) return applyEventFilters(mockEvents);
+  if (!client) return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
   const { data, error } = await client
     .from("events")
     .select("*")
@@ -331,7 +332,7 @@ export async function fetchEvents(options: FetchEventsOptions = {}): Promise<Eve
     .order("id", { ascending: true });
   if (error) {
     console.warn("[supabase] events fetch error, fallback to mock", error);
-    return applyEventFilters(mockEvents);
+    return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
   }
   return applyEventFilters((data ?? []) as Event[]);
 }
@@ -485,4 +486,14 @@ export async function loadStampCatalog(): Promise<StampCatalog> {
     clearTimeout(timer);
     controller.abort();
   }
+}
+
+/**
+ * ホーム用に公式日程と公開カタログを統合する。
+ * @param referenceDate - カレンダーと共通の日本時間の基準日（YYYY-MM-DD）
+ * @returns 開催中・開催予定のイベント
+ * @example await fetchHomeEvents()
+ */
+export async function fetchHomeEvents(referenceDate = getCurrentDateKey()): Promise<HomeEvent[]> {
+  return homeEvents(await fetchEvents({ referenceDate }), referenceDate);
 }

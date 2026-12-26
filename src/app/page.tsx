@@ -1,7 +1,9 @@
+import { EventMap } from "@/components/home/EventMap";
+import { getCurrentDateKey } from "@/lib/eventFilters";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Camera, MapPin, Search } from "lucide-react";
-import { fetchCities, fetchEvents, fetchSpots } from "@/lib/supabaseClient";
+import { fetchCities, fetchHomeEvents, fetchSpots } from "@/lib/supabaseClient";
 import { HomeCalendarSwitcher } from "@/components/home/HomeCalendarSwitcher";
 import { SpotCard } from "@/components/ui/SpotCard";
 import { SectionTitle } from "@/components/ui/SectionTitle";
@@ -22,8 +24,9 @@ export const metadata = buildPageMetadata({
  * @example <Home />
  */
 export default async function Home() {
+  const referenceDate = getCurrentDateKey();
   const [events, spots, cities] = await Promise.all([
-    fetchEvents(),
+    fetchHomeEvents(referenceDate),
     fetchSpots(),
     fetchCities(),
   ]);
@@ -38,7 +41,7 @@ export default async function Home() {
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: serializeJsonLd(buildHomeJsonLd(events)),
+          __html: serializeJsonLd(buildHomeJsonLd(events.filter(event => !event.sample))),
         }}
       />
       <section className="grid overflow-hidden rounded-[1.5rem] border border-app-line/15 bg-app-surface-subtle md:grid-cols-[.9fr_1.1fr]">
@@ -141,14 +144,15 @@ export default async function Home() {
       </section>
 
       <div className="grid items-start gap-8 lg:grid-cols-[1.3fr_1fr]">
-        <HomeCalendarSwitcher events={events} />
+        <HomeCalendarSwitcher events={events} referenceDate={referenceDate} />
         <section className="space-y-5">
           <SectionTitle
             label="イベント"
           />
+          <EventMap events={events} />
           <ul className="divide-y divide-app-line/15 border-y border-app-line/15">
-            {events.slice(0, 4).map((event) => (
-              <li key={event.id} className="flex items-start gap-5 py-5">
+            {events.map((event) => (
+              <li id={`home-event-${event.id}`} key={event.id} className="scroll-mt-28 flex items-start gap-5 py-5">
                 <time
                   dateTime={event.start_date ?? undefined}
                   className="shrink-0 border-l-2 border-app-highlight pl-3 font-display text-xl tabular-nums text-app-accent-ink"
@@ -165,6 +169,12 @@ export default async function Home() {
                       ? ` / ${event.end_date}まで`
                       : ""}
                   </p>
+                  {event.officialUrl && event.fetchedAt && (
+                    <div className="flex flex-wrap items-center gap-x-3 text-xs">
+                      <a href={event.officialUrl} className="inline-flex min-h-11 items-center underline">公式情報</a>
+                      <span>{getCurrentDateKey(new Date(event.fetchedAt))} 取得</span>
+                    </div>
+                  )}
                 </div>
               </li>
             ))}

@@ -3,15 +3,50 @@ import officialSpots from "../src/data/official-spots.json";
 
 for (const spot of officialSpots) test(`${spot.name}を地域とジャンルで絞り込み、写真を流用せず詳細へ進む`, async ({ page }, info) => {
   await page.goto("/search");
-  await page.getByRole("combobox", { name: "市区町村", exact: true }).selectOption(String(spot.mockCityId));
-  await page.getByRole("combobox", { name: "ジャンル", exact: true }).selectOption(String(spot.mockGenreId));
-  await page.getByRole("textbox", { name: "スポット・イベントのキーワード" }).fill(spot.name);
+  const city = page.getByRole("combobox", { name: "市区町村", exact: true });
+  const genre = page.getByRole("combobox", { name: "ジャンル", exact: true });
+  const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
+  const cityId = String(spot.mockCityId);
+  const genreId = String(spot.mockGenreId);
+  /**
+   * 操作ごとの検索条件を照合し、前の検索結果を誤って検査することを防ぐ。
+   * @param category - 選択済みのジャンル
+   * @param name - 入力済みの名称
+   * @returns 該当する検索の応答
+   * @example const response = searchResponse(genreId, spot.name);
+   */
+  const searchResponse = (category: string | null = null, name: string | null = null) =>
+    page.waitForResponse(response => {
+      const { pathname, searchParams } = new URL(response.url());
+      return pathname === "/api/search" && searchParams.get("tab") === "spot" &&
+        searchParams.get("cityId") === cityId && searchParams.get("genreId") === category &&
+        searchParams.get("keyword") === name;
+    });
+  const loading = page.getByText(/読み込み中\.\.\./);
+  const cityResult = searchResponse();
+  await city.selectOption(cityId);
+  await expect(city).toHaveValue(cityId);
+  expect((await cityResult).ok()).toBe(true);
+  await expect(loading).toHaveCount(0);
+  const genreResult = searchResponse(genreId);
+  await genre.selectOption(genreId);
+  await expect(genre).toHaveValue(genreId);
+  expect((await genreResult).ok()).toBe(true);
+  await expect(loading).toHaveCount(0);
+  await keyword.click();
+  await expect(keyword).toBeFocused();
+  const namedResult = searchResponse(genreId, spot.name);
+  await keyword.fill(spot.name);
+  await expect(keyword).toHaveValue(spot.name);
+  expect((await namedResult).ok()).toBe(true);
+  await expect(loading).toHaveCount(0);
   await expect(page.getByRole("article")).toHaveCount(1);
   const card = page.getByRole("article");
   await expect(card.getByRole("heading", { name: spot.name, exact: true })).toBeVisible();
   await expect(card.locator("img")).toHaveCount(0);
   await card.getByRole("link", { name: `${spot.name}の詳細を見る`, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/spots/${spot.mockId}$`));
+  const slug = spot.mockId === 11 ? "11-camocy" : String(spot.mockId);
+  await expect(page).toHaveURL(`/spots/${slug}`);
   await expect(page.getByRole("heading", { name: spot.name, exact: true })).toBeVisible();
   await page.getByRole("button", { name: "関連サイトを見る", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "外部サイトへ移動します" });

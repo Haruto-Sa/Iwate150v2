@@ -92,3 +92,35 @@ describe("通常のセッション確認", () => {
     expect(captured.sync).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("OAuthセッションの有効期限", () => {
+  it("再発行されたJWTでも初回の有効期限を過ぎると無効にする", async () => {
+    const jwt = captured.config!.callbacks!.jwt!;
+    const now = Math.floor(Date.now() / 1000);
+    const original = { sub: "oauth:google:123", role: "user", exp: now + 3600 } as const;
+    const first = await jwt({ token: { ...original }, account: null, user: {} });
+    const refreshed = await jwt({
+      token: { ...first, exp: now + 86400 }, account: null, user: {}, trigger: "update",
+      session: { exp: now + 86400, sessionDeadline: now + 86400 },
+    });
+    const callback = captured.config!.callbacks!.session!;
+    const result = await callback({
+      session: { expires: new Date((now + 86400) * 1000).toISOString() }, token: refreshed,
+    } as unknown as Parameters<typeof callback>[0]);
+    expect(result.expires).toBe(new Date(original.exp * 1000).toISOString());
+    const clock = vi.spyOn(Date, "now").mockReturnValue(original.exp * 1000);
+    try {
+      expect(await jwt({ token: { ...refreshed, exp: now + 86400 }, account: null, user: {} })).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(captured.sync).not.toHaveBeenCalled();
+  });
+
+  it("旧Cookieも既存の期限以降は更新しない", async () => {
+    const exp = Math.floor(Date.now() / 1000) - 1;
+    expect(await captured.config!.callbacks!.jwt!({
+      token: { sub: "oauth:github:123", exp }, account: null, user: {},
+    })).toBeNull();
+  });
+});

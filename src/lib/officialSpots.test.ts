@@ -9,6 +9,8 @@ describe("公式確認スポット", () => {
     expect(mockSpots.slice(0, 4).map(spot => spot.id)).toEqual([1, 2, 3, 4]);
     expect(new Set(mockSpots.map(spot => spot.id)).size).toBe(mockSpots.length);
     expect(new Set(mockCities.map(city => city.id)).size).toBe(mockCities.length);
+    expect(new Set(mockSpots.map(spot => spot.name)).size).toBe(mockSpots.length);
+    expect(new Set(officialSpots.map(entry => entry.sourceUrl)).size).toBe(officialSpots.length);
     for (const entry of officialSpots) {
       const spot = mockSpots.find(item => item.id === entry.mockId)!;
       expect(spot.name).toBe(entry.name);
@@ -31,7 +33,7 @@ describe("公式確認スポット", () => {
       const result = await searchSpots({ keyword: entry.name, cityId: entry.mockCityId, genreId: entry.mockGenreId });
       expect(result.items.map(spot => spot.name)).toEqual([entry.name]);
       expect((await fetchSpot(entry.mockId))?.reference_url).toBe(entry.referenceUrl);
-      const otherGenre = await searchSpots({ keyword: entry.name, cityId: entry.mockCityId, genreId: 3 });
+      const otherGenre = await searchSpots({ keyword: entry.name, cityId: entry.mockCityId, genreId: entry.mockGenreId === 3 ? 2 : 3 });
       expect(otherGenre.items).toEqual([]);
     }
   });

@@ -1,16 +1,38 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+
+/**
+ * 検索欄を操作し、入力した名称の検索応答と描画を待つ。
+ * @param page - 検索画面
+ * @param name - 施設名
+ * @returns 該当する検索が完了した時点で解決するPromise
+ * @example await searchByName(page, "龍泉洞");
+ */
+async function searchByName(page: Page, name: string) {
+  const input = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
+  await input.click();
+  await expect(input).toBeFocused();
+  const response = page.waitForResponse(result => {
+    const url = new URL(result.url());
+    return url.pathname === "/api/search" && url.searchParams.get("tab") === "spot" &&
+      url.searchParams.get("keyword") === name;
+  });
+  await input.fill(name);
+  await expect(input).toHaveValue(name);
+  expect((await response).ok()).toBe(true);
+  await expect(page.getByText(/読み込み中\.\.\./)).toHaveCount(0);
+}
 
 test("検索結果に対象施設の年度・入込数・出典を表示し、未掲載はゼロにしない", async ({ page }, testInfo) => {
   await page.goto("/search");
-  const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
-  await keyword.fill("龍泉洞");
+  await searchByName(page, "龍泉洞");
   await expect(page.getByRole("article")).toHaveCount(1);
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "龍泉洞", exact: true }) });
   await expect(card.getByText("2022年度 観光客入込数", { exact: true })).toBeVisible();
   await expect(card.getByText("145,201人", { exact: true })).toBeVisible();
   await expect(card.getByRole("link", { name: /出典 岩泉町統計書/ })).toHaveAttribute("href", "https://www.town.iwaizumi.lg.jp/docs/2024052000014/file_contents/07.pdf#page=3");
   await page.screenshot({ path: testInfo.outputPath("ryusendo-statistic.png"), fullPage: true });
-  await keyword.fill("中尊寺");
+  await searchByName(page, "中尊寺");
   const other = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "中尊寺 金色堂", exact: true }) });
   await expect(other).toBeVisible();
   await expect(other.getByText(/観光客入込数|0人|出典/)).toHaveCount(0);
@@ -34,7 +56,7 @@ test("操作の準備前は検索条件を変更させず、準備後の入力�
     const readyInput = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
     await expect(readyInput).toBeVisible();
     await expect(readyInput).toBeEnabled();
-    await readyInput.fill("龍泉洞");
+    await searchByName(page, "龍泉洞");
     await expect(page.getByRole("article")).toHaveCount(1);
     await expect(page.getByRole("heading", { name: "龍泉洞", exact: true })).toBeVisible();
   } finally { release(); }
@@ -43,9 +65,7 @@ test("操作の準備前は検索条件を変更させず、準備後の入力�
 
 test("歴史文化館に施設入場者数の年度・単位・公式出典を表示する", async ({ page }, testInfo) => {
   await page.goto("/search");
-  const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
-  await keyword.fill("もりおか歴史文化館");
-  await expect(keyword).toHaveValue("もりおか歴史文化館");
+  await searchByName(page, "もりおか歴史文化館");
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "もりおか歴史文化館", exact: true }) });
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(card.getByText("2024年度 入場者数", { exact: true })).toBeVisible();
@@ -58,9 +78,8 @@ test("歴史文化館に施設入場者数の年度・単位・公式出典を�
 
 test("編集おすすめを来訪統計と区別して表示する", async ({ page }, testInfo) => {
   await page.goto("/search");
-  const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
   for (const name of ["御所野遺跡", "鉄の歴史館", "奥州宇宙遊学館"]) {
-    await keyword.fill(name);
+    await searchByName(page, name);
     await expect(page.getByRole("article")).toHaveCount(1);
     const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
     await expect(card.getByText("編集おすすめ", { exact: true })).toBeVisible();
@@ -68,7 +87,7 @@ test("編集おすすめを来訪統計と区別して表示する", async ({ pa
   }
   await page.getByRole("article").scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("editorial-pick.png") });
-  await keyword.fill("龍泉洞");
+  await searchByName(page, "龍泉洞");
   await expect(page.getByRole("heading", { name: "龍泉洞", exact: true })).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByRole("article").getByText("編集おすすめ", { exact: true })).toHaveCount(0);

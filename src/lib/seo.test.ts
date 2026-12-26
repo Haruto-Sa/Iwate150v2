@@ -1,7 +1,11 @@
-import { buildPageMetadata, buildSpotJsonLd } from "@/lib/seo";
+import { buildAbsoluteUrl, buildPageMetadata, buildSpotJsonLd } from "@/lib/seo";
 import { describe, expect, it } from "vitest";
 
 describe("seo helpers", () => {
+  it("ホームの canonical は内部パスで再解決されない絶対 URL 文字列で固定する", () => {
+    expect(buildPageMetadata({ path: "/" }).alternates?.canonical).toBe(buildAbsoluteUrl("/").href);
+  });
+
   it("builds metadata with canonical and noindex", () => {
     const metadata = buildPageMetadata({
       title: "Login",

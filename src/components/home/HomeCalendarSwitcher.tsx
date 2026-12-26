@@ -9,15 +9,18 @@ import { Button } from "@/components/ui/Button";
 
 type Props = {
   events: Event[];
+  referenceDate: string;
 };
 
 /**
  * 月間・一覧表示を切り替える。
- * @param props - イベント一覧
+ * @param props - イベント一覧と日本時間の基準日（YYYY-MM-DD）
  * @returns 表示切替付きカレンダー
- * @example <HomeCalendarSwitcher events={events} />
+ * @example <HomeCalendarSwitcher events={events} referenceDate="2026-10-16" />
  */
-export function HomeCalendarSwitcher({ events }: Props) {
+export function HomeCalendarSwitcher({ events, referenceDate }: Props) {
+  // 日付のみの ISO 文字列は UTC 扱いになり、西半球で前日になるためローカル時刻を指定する。
+  const today = new Date(`${referenceDate}T00:00:00`);
   const [view, setView] = useState<"modern" | "legacy">("modern");
 
   return (
@@ -42,7 +45,11 @@ export function HomeCalendarSwitcher({ events }: Props) {
         </Button>
       </div>
 
-      {view === "modern" ? <CalendarBoard events={events} /> : <LegacyCalendarBoard events={events} />}
+      {view === "modern" ? (
+        <CalendarBoard events={events} today={today} />
+      ) : (
+        <LegacyCalendarBoard events={events} today={today} />
+      )}
     </section>
   );
 }

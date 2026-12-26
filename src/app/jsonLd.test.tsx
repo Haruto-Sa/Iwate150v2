@@ -8,7 +8,7 @@ import type { Event, Spot } from "@/lib/types";
 const data = vi.hoisted(() => ({ events: [] as Event[], spots: [] as Spot[] }));
 
 vi.mock("@/lib/supabaseClient", () => ({
-  fetchEvents: async () => data.events,
+  fetchHomeEvents: async () => data.events,
   fetchSpots: async () => data.spots,
   fetchCities: async () => [],
   fetchGenres: async () => [],

@@ -48,7 +48,7 @@ vi.mock("@/lib/storageServer", () => ({
 
 vi.mock("@/lib/supabaseClient", () => ({
   fetchCities: (...args: unknown[]) => mockFetchCities(...args),
-  fetchEvents: (...args: unknown[]) => mockFetchEvents(...args),
+  fetchHomeEvents: (...args: unknown[]) => mockFetchEvents(...args),
   fetchSpots: (...args: unknown[]) => mockFetchSpots(...args),
 }));
 

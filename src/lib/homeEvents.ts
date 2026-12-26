@@ -1,0 +1,62 @@
+import type { Event } from "./types";
+import { getCurrentDateKey, getUpcomingEvents } from "./eventFilters";
+import { IWATE_PUBLIC_BOUNDS as bounds } from "./config";
+import snapshot from "./exhibitions.json";
+
+export type HomeEvent = Event & {
+  lat?: number;
+  lng?: number;
+  officialUrl?: string;
+  fetchedAt?: string;
+  sample?: boolean;
+};
+
+/**
+ * 同じ公式URLは最後の掲載を採用し、中止・日程変更前の重複も除く。
+ * @param catalog - 公開カタログ
+ * @param today - 日本時間の基準日
+ * @param source - 美術館の確認済み日程
+ * @returns 開催中・予定の一覧
+ * @example homeEvents([])
+ */
+export function homeEvents(catalog: HomeEvent[], today = getCurrentDateKey(), source = snapshot): HomeEvent[] {
+  const byUrl = new Map(source.events.map(row => [row.url, row]));
+  const titles = new Set(source.events.map(row => row.title.normalize("NFKC").trim()));
+  const rows = new Map<number, HomeEvent>();
+  for (const event of catalog) {
+    if (titles.has(event.title.normalize("NFKC").trim()) && event.location?.includes("岩手県立美術館")) continue;
+    const { id, title, location, start_date, end_date, city_id, lat, lng, sample } = event;
+    rows.set(id, { id, title: sample ? "【サンプル】" + title : title, location, start_date, end_date, city_id, lat, lng, sample });
+  }
+  let id = -1;
+  for (const row of byUrl.values()) {
+    if (row.cancelled) continue;
+    while (rows.has(id)) id--;
+    rows.set(id, {
+      id, title: row.title, start_date: row.start_date, end_date: row.end_date,
+      location: "岩手県立美術館（盛岡市本宮字松幅12-3）",
+      lat: 39.6935664, lng: 141.124859, officialUrl: row.url, fetchedAt: source.fetchedAt,
+    });
+  }
+  return getUpcomingEvents([...rows.values()], today);
+}
+
+/**
+ * 位置が公開範囲内の会場だけを座標別にまとめる。
+ * @param events - 一覧と共通のイベント
+ * @returns 会場と開催内容
+ * @example eventVenues([])
+ */
+export function eventVenues(events: HomeEvent[]) {
+  const venues = new Map<string, { lat: number; lng: number; events: HomeEvent[] }>();
+  for (const event of events) {
+    const { lat, lng } = event;
+    if (!event.location || typeof lat !== "number" || typeof lng !== "number" ||
+      !(lat >= bounds.minLat && lat <= bounds.maxLat && lng >= bounds.minLng && lng <= bounds.maxLng)) continue;
+    const key = `${lat},${lng}`;
+    const venue = venues.get(key) ?? { lat, lng, events: [] };
+    venue.events.push(event);
+    venues.set(key, venue);
+  }
+  return [...venues.values()];
+}

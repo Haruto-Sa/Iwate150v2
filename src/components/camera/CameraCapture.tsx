@@ -451,6 +451,13 @@ export function CameraCapture() {
       startInProgressRef.current = false;
       cancelCapture();
       stopStream();
+      // 中断前の推論が遅れて失敗しても、復帰後の共有検出器に持ち越さない。
+      const tracker = faceMeshRef.current;
+      if (tracker) {
+        faceMeshRef.current = null;
+        forgetFailedFaceMeshInstance(tracker);
+        void tracker.close();
+      }
       setStatus("denied");
     }
     /** 撮影中だった画面だけ再開する。@returns なし @example resume(); */

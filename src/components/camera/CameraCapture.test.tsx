@@ -10,7 +10,7 @@ const { sign, acquire, load, recreate, createStream, push } = vi.hoisted(() => (
   push: vi.fn(),
   createStream: vi.fn<typeof import("@/lib/cameraStream").createCameraStream>(() => ({ start: vi.fn(), stop: vi.fn() })),
   sign: vi.fn(() => new Promise(() => {})),
-  acquire: vi.fn(async () => ({ onResults: vi.fn() })),
+  acquire: vi.fn(async () => ({ onResults: vi.fn(), close: vi.fn().mockResolvedValue(undefined) })),
   load: vi.fn(() => new Promise(() => {})),
 }));
 

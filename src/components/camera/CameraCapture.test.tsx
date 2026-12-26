@@ -118,3 +118,29 @@ it("pagehideで映像を解放し、pageshowで撮影中だったカメラだけ
   fireEvent(window, new Event("pageshow"));
   expect(createStream).toHaveBeenCalledTimes(2);
 });
+
+it("非表示のタブで開いたときは映像を取得せず、表示時に一度だけ起動する", async () => {
+  vi.stubGlobal("isSecureContext", true);
+  vi.stubGlobal("MediaStream", class {});
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn() } });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const start = vi.fn();
+  createStream.mockReturnValueOnce({ start, stop: vi.fn() });
+  render(<CameraCapture />);
+  fireEvent(window, new Event("pageshow"));
+  expect(createStream).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  expect(acquire).not.toHaveBeenCalled();
+
+  hidden.mockReturnValue(false);
+  visibility.mockReturnValue("visible");
+  fireEvent(document, new Event("visibilitychange"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "写真を撮る" })).toBeEnabled());
+  fireEvent(window, new Event("pageshow"));
+  fireEvent(document, new Event("visibilitychange"));
+  expect(createStream).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
+  expect(acquire).toHaveBeenCalledOnce();
+});

@@ -14,10 +14,16 @@ it("画像を要求したクライアントが切断しても共有の画像読�
   req.method = "GET";
   const res = new ServerResponse(req);
   const imagePath = path.resolve("public/images/spots/Morioka_Nature_MoriokajousiKouen.jpg");
-  const result = await fetchInternalImage("/images/spots/Morioka_Nature_MoriokajousiKouen.jpg", req, res, imageConfigDefault.maximumResponseBody, async (innerReq, innerRes) => {
-    socket.destroy();
-    await serveStatic(innerReq, innerRes, imagePath);
-  });
+  const result = await fetchInternalImage(
+    "/images/spots/Morioka_Nature_MoriokajousiKouen.jpg",
+    req,
+    res,
+    async (innerReq, innerRes) => {
+      socket.destroy();
+      await serveStatic(innerReq, innerRes, imagePath);
+    },
+    imageConfigDefault,
+  );
   expect(result.buffer.equals(await readFile(imagePath))).toBe(true);
   expect(result.contentType).toBe("image/jpeg");
 });

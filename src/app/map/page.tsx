@@ -30,5 +30,5 @@ export default async function MapPage({
   const focusValue = Array.isArray(focusParam) ? focusParam[0] : focusParam;
   const focusSpotId = Number(focusValue);
   const safeFocusId = Number.isFinite(focusSpotId) && focusSpotId > 0 ? focusSpotId : null;
-  return <SpotSurface spots={spots} isSample={isSample} focusSpotId={safeFocusId} />;
+  return <SpotSurface key={safeFocusId ?? "nearby"} spots={spots} isSample={isSample} focusSpotId={safeFocusId} />;
 }

@@ -87,7 +87,7 @@ describe("撮影用の描画処理", () => {
     expect(THREE.WebGLRenderer).toHaveBeenCalledTimes(1);
     expect(refs.sceneRef.current).toBe(scene);
     expect(scene?.children).toHaveLength(2);
-    expect(rendererMethods.setSize).toHaveBeenCalledWith(640, 480);
+    expect(rendererMethods.setSize).toHaveBeenCalledWith(640, 480, false);
     expect(refs.cameraRef.current?.position.z).toBe(5);
   });
 

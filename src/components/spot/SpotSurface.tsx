@@ -85,7 +85,7 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
   const [userPos, setUserPos] = useState<{ lat: number; lng: number } | null>(null);
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>(MORIOKA_STATION);
   const [initialCentered, setInitialCentered] = useState(false);
-  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [autoUpdate, setAutoUpdate] = useState(focusSpotId === null);
   const [locError, setLocError] = useState<string | null>(null);
   const [showAllSpots, setShowAllSpots] = useState(false);
   const [nearbyTargetCount, setNearbyTargetCount] = useState<number>(DEFAULT_TARGET_NEARBY_COUNT);
@@ -94,6 +94,7 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!autoUpdate) return;
     let watchId: number | null = null;
     const request = () => {
       if (!navigator.geolocation) {
@@ -110,7 +111,7 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
       );
     };
     request();
-    if (autoUpdate && navigator.geolocation) {
+    if (navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
         (position) => setUserPos({ lat: position.coords.latitude, lng: position.coords.longitude }),
         () => {},
@@ -172,10 +173,8 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
   const nearbyDisplaySpots = useMemo(() => {
     if (!focusedSpot) return nearbyResult.items;
     if (nearbyResult.items.some((spot) => spot.id === focusedSpot.id)) return nearbyResult.items;
-    return [focusedSpot, ...nearbyResult.items]
-      .filter((spot, index, array) => array.findIndex((item) => item.id === spot.id) === index)
-      .sort((left, right) => left.distance - right.distance)
-      .slice(0, nearbyTargetCount);
+    return [focusedSpot, ...nearbyResult.items.slice(0, nearbyTargetCount - 1)]
+      .sort((left, right) => left.distance - right.distance);
   }, [focusedSpot, nearbyResult.items, nearbyTargetCount]);
 
   const displaySpots = hasSpots ? (showAllSpots ? spotsWithDistance : nearbyDisplaySpots) : [];
@@ -304,10 +303,11 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
         <div className="mt-4 overflow-hidden rounded-2xl border border-app-line/10">
           <LeafletMap
             center={mapCenter}
-            zoom={9}
+            zoom={focusedSpot ? 15 : 9}
+            autoFit={!focusedSpot || showAllSpots || !!userPos}
             spots={displaySpots}
             showDetailLinks={!isSample}
-            showUser
+            showUser={userPos !== null}
             userPosition={userPos}
             onRouteRequest={handleRouteRequest}
           />

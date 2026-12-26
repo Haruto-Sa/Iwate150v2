@@ -116,6 +116,7 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
 type Props = {
   center: { lat: number; lng: number };
   zoom?: number;
+  autoFit?: boolean;
   spots: Spot[];
   showUser?: boolean;
   /** 詳細内ではページのスクロールを優先し、地図操作は全画面へ委ねる。 */
@@ -139,6 +140,7 @@ type Props = {
  *
  * @param props.center - 地図中心座標
  * @param props.zoom - ズームレベル
+ * @param props.autoFit - 全地点に合わせて中心と縮尺を変更するか
  * @param props.spots - マーカー表示するスポット配列
  * @param props.embedded - 詳細ページ用の操作しないコンパクト地図
  * @param props.showUser - ユーザー現在地マーカーの表示有無
@@ -154,6 +156,7 @@ type Props = {
 export function LeafletMap({
   center,
   zoom = 8,
+  autoFit = true,
   spots,
   showUser = true,
   embedded = false,
@@ -308,13 +311,12 @@ export function LeafletMap({
   }, [fitUserPos, markers, showUser]);
 
   return (
-    <div className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "h-64" : "h-[60vh] shadow-xl ring-1 ring-white/10"}`}>
+    <div className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "" : "shadow-xl ring-1 ring-white/10"}`}>
       <MapContainer
         key={centerKey}
         center={[center.lat, center.lng]}
         zoom={zoom}
-        className="h-full w-full"
-        style={{ height: "100%", width: "100%" }}
+        className={embedded ? "h-64 w-full" : "h-[60vh] w-full"}
         scrollWheelZoom={!embedded}
         dragging={!embedded}
         touchZoom={!embedded}
@@ -324,7 +326,7 @@ export function LeafletMap({
         zoomControl={!embedded}
       >
         <TileLayer key={tileAttempt} url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} eventHandlers={{ tileerror: () => setTileFailed(true) }} />
-        <AutoFitMapView points={fitPoints} fitKey={fitKey} onStampView={stampMode ? updateStampView : undefined} />
+        {autoFit && <AutoFitMapView points={fitPoints} fitKey={fitKey} onStampView={stampMode ? updateStampView : undefined} />}
         {markerGroups.map(([spot, ...nearby]) => {
           const imagePath = showImages
             ? (spot.image_thumb_path ?? spot.image_path ?? null)
@@ -413,7 +415,7 @@ export function LeafletMap({
         )}
       </MapContainer>
       {tileFailed && (
-        <div className="absolute inset-x-3 top-3 z-[1000] rounded-lg bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">
+        <div className="bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">
           <p role="status">地図を読み込めません。ルート検索をご利用ください。</p>
           <Button size="sm" variant="outline" onClick={() => { setTileFailed(false); setTileAttempt(value => value + 1); }}>地図を再読み込み</Button>
         </div>

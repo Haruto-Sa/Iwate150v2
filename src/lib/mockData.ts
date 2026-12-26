@@ -61,8 +61,9 @@ export const mockSpots: Spot[] = [
     description: "南部氏の居城跡。石垣と公園の緑が調和し、桜の名所。",
     city_id: 1,
     genre_id: 1,
-    lat: 39.7021,
-    lng: 141.1527,
+    // 盛岡市施設案内「盛岡城跡公園」の地図リンク。
+    lat: 39.699859,
+    lng: 141.150687,
     image_path: "images/spots/Morioka_Nature_MoriokajousiKouen.jpg",
     model_path: null,
     reference_url: "http://www.moriokashiroato.jp/",

@@ -5,7 +5,7 @@ import { MenuLanguageSelect } from "@/components/preferences/MenuLanguageSelect"
 
 import { useEffect, useRef, useState } from "react";
 import { Camera, ArrowRight, Search, Stamp, X, CircleHelp } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePublicPathname } from "@/hooks/usePublicPathname";
 import Link from "next/link";
 import { getGuidePath, pageGuides, type GuidePath } from "@/lib/pageGuides";
 import { completePageGuide, setPageGuideVisible, usePageGuideCompleted } from "@/hooks/usePageGuideCompleted";
@@ -27,7 +27,7 @@ const destinations = [
  * <OnboardingOverlay />
  */
 export function OnboardingOverlay() {
-  const path = getGuidePath(usePathname());
+  const path = getGuidePath(usePublicPathname());
   return path ? <PageGuide key={path} path={path} /> : null;
 }
 

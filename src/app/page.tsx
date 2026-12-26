@@ -24,8 +24,9 @@ export const metadata = buildPageMetadata({
  * @example <Home />
  */
 export default async function Home() {
+  const referenceDate = getCurrentDateKey();
   const [events, spots, cities] = await Promise.all([
-    fetchHomeEvents(),
+    fetchHomeEvents(referenceDate),
     fetchSpots(),
     fetchCities(),
   ]);
@@ -143,7 +144,7 @@ export default async function Home() {
       </section>
 
       <div className="grid items-start gap-8 lg:grid-cols-[1.3fr_1fr]">
-        <HomeCalendarSwitcher events={events} />
+        <HomeCalendarSwitcher events={events} referenceDate={referenceDate} />
         <section className="space-y-5">
           <SectionTitle
             label="イベント"

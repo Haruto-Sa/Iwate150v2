@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 
 type Props = {
   events: Event[];
+  today: Date;
 };
 
 /**
@@ -24,12 +25,11 @@ function toDate(value?: string | null) {
 
 /**
  * 日付からイベントを選択するカレンダー。選択内容は直下に表示する。
- * @param props - 開催予定イベント
+ * @param props - 開催予定イベントと基準日
  * @returns 月間カレンダーと選択日の予定
- * @example <CalendarBoard events={events} />
+ * @example <CalendarBoard events={events} today={today} />
  */
-export function CalendarBoard({ events }: Props) {
-  const today = useMemo(() => new Date(), []);
+export function CalendarBoard({ events, today }: Props) {
   const [currentMonth, setCurrentMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1),
   );

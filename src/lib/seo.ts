@@ -49,7 +49,8 @@ export function buildPageMetadata(overrides: MetadataOverrides = {}): Metadata {
     title,
     description,
     alternates: {
-      canonical,
+      // URL オブジェクトは Next.js が再生成時の内部パス（/index）で解決し直す。
+      canonical: overrides.path === "/" ? canonical.href : canonical,
     },
     openGraph: {
       title,

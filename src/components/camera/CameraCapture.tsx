@@ -18,8 +18,6 @@ import { useCaptureTimer, type CaptureDelay } from "@/hooks/useCaptureTimer";
 import { markCameraTiming, resetCameraTimings } from "@/lib/cameraTimings";
 import { forgetFailedFaceMeshInstance, acquireFaceMeshInstance, recreateFaceMeshInstance, isFaceMeshModuleArgumentsError, type FaceMeshInstance, type FaceMeshResults, type FaceResultsHandler } from "./faceMesh";
 import { createCameraStream, resolveActiveFacingMode, type CameraFacingMode } from "@/lib/cameraStream";
-import { getModelUrl } from "@/lib/storage";
-import { resolveClientStorageUrl } from "@/lib/storageSignedClient";
 import type * as THREE from "three";
 import { loadCameraModel, disposeCameraModel, normalizeCameraModel } from "@/lib/cameraModel";
 
@@ -318,39 +316,19 @@ export function CameraCapture() {
       initThreeScene();
       markCameraTiming("renderer:initialize:end");
       markCameraTiming("urls:start");
-      const resolvedCatalog = await Promise.all(
-        characterModelCatalog.map(async (modelInfo) => {
-          const [signedModelUrl, signedMtlUrl] = await Promise.all([
-            resolveClientStorageUrl(modelInfo.model_path, "model"),
-            resolveClientStorageUrl(modelInfo.mtl_path, "model"),
-          ]);
-          const resolvedModelUrl =
-            toLocalAssetUrl(modelInfo.model_path) ??
-            signedModelUrl ??
-            getModelUrl(modelInfo.model_path);
-          const resolvedMtlUrl =
-            toLocalAssetUrl(modelInfo.mtl_path) ??
-            signedMtlUrl ??
-            getModelUrl(modelInfo.mtl_path);
-          return {
-            id: modelInfo.id,
-            modelUrl: resolvedModelUrl,
-            mtlUrl: resolvedMtlUrl,
-          };
-        })
-      );
-      if (unmountedRef.current || attempt !== startAttemptRef.current) return;
-      markCameraTiming("urls:end");
+      // カタログは全て同梱済み。利用しない署名URLの取得で顔検出・モデル選択を止めない。
       const nextSourceMap: Record<string, ModelSource> = {};
       const nextStatusMap: Record<string, ModelLoadStatus> = {};
-      resolvedCatalog.forEach((item) => {
-        if (!item.modelUrl) {
+      for (const item of characterModelCatalog) {
+        const modelUrl = toLocalAssetUrl(item.model_path);
+        if (!modelUrl) {
           nextStatusMap[item.id] = "error";
-          return;
+          continue;
         }
-        nextSourceMap[item.id] = { modelUrl: item.modelUrl, mtlUrl: item.mtlUrl ?? null };
+        nextSourceMap[item.id] = { modelUrl, mtlUrl: toLocalAssetUrl(item.mtl_path) };
         nextStatusMap[item.id] = modelMapRef.current[item.id] ? "ready" : "idle";
-      });
+      }
+      markCameraTiming("urls:end");
       modelSourceMapRef.current = nextSourceMap;
       setModelStatusMap((prev) => ({ ...prev, ...nextStatusMap }));
 

@@ -477,9 +477,17 @@ export function CameraCapture() {
 
   // Auto start camera on mount
   useEffect(() => {
-    // カメラ・WebGLの外部リソース開始と開始中表示を同じライフサイクルで同期する。
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (status === "idle") startCamera();
+    if (status !== "idle") return;
+    /** 可視化されるまでカメラ権限を要求しない。@returns なし @example startWhenVisible(); */
+    function startWhenVisible() {
+      if (!document.hidden) void startCamera();
+    }
+    if (!document.hidden) {
+      startWhenVisible();
+      return;
+    }
+    document.addEventListener("visibilitychange", startWhenVisible);
+    return () => document.removeEventListener("visibilitychange", startWhenVisible);
   }, [status, startCamera]);
 
   // 選択モデルを優先して読み込む（初回表示の遅延/失敗を軽減）

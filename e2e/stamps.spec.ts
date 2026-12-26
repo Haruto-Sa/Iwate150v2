@@ -252,3 +252,16 @@ test("ログイン後もサンプル対象は本人の進捗と混ぜず収集�
   await expect(page.getByRole("link", { name: "盛岡城跡公園", exact: true })).toHaveCount(0);
   expect(writes).toEqual([]);
 });
+
+test("県全体の縮尺で重なる施設もひとつの印から選べる", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/stamps");
+  const marker = page.getByTitle("盛岡城跡公園（対象スポット）", { exact: true });
+  await expect(marker).toContainText("件のスポット");
+  await marker.click();
+  const popup = page.locator(".leaflet-popup-content");
+  for (const name of ["盛岡城跡公園", "わんこそば体験", "もりおか歴史文化館"]) {
+    await expect(popup.getByText(name, { exact: true })).toBeVisible();
+  }
+  await expect(popup.getByRole("link", { name: "詳細を見る" })).toHaveCount(0);
+});

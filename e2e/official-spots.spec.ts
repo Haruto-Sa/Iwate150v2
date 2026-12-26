@@ -33,6 +33,8 @@ for (const spot of officialSpots) test(`${spot.name}を地域とジャンルで�
   await expect(genre).toHaveValue(genreId);
   expect((await genreResult).ok()).toBe(true);
   await expect(loading).toHaveCount(0);
+  await keyword.click();
+  await expect(keyword).toBeFocused();
   const namedResult = searchResponse(genreId, spot.name);
   await keyword.fill(spot.name);
   await expect(keyword).toHaveValue(spot.name);

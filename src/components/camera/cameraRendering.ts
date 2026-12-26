@@ -33,7 +33,7 @@ export function initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, r
     alpha: true,
     antialias: true,
   });
-  renderer.setSize(width, height);
+  renderer.setSize(width, height, false);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
   rendererRef.current = renderer;

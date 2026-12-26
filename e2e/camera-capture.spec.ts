@@ -410,6 +410,29 @@ test("録画形式を判定できない端末でも写真を撮って編集へ�
   await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
 });
 
+test("録画形式の判定が例外でも写真を撮って編集へ進める", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, "captureStream", { configurable: true, value: () => new MediaStream() });
+    Object.defineProperty(window, "MediaRecorder", {
+      configurable: true,
+      value: Object.assign(class {}, {
+        isTypeSupported: () => {
+          sessionStorage.setItem("recording-probe", "attempted");
+          throw new DOMException("Recording unavailable", "NotSupportedError");
+        },
+      }),
+    });
+  });
+  await page.goto("/camera");
+  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  expect(await page.evaluate(() => sessionStorage.getItem("recording-probe"))).toBe("attempted");
+  await expect(page.getByRole("button", { name: "動画", exact: true })).toHaveCount(0);
+  await shutter.click();
+  await expect(page).toHaveURL(/\/camera\/edit$/);
+  await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+});
+
 test.describe("モデル配置の余白", () => {
   test.use({ serviceWorkers: "block" });
   test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {

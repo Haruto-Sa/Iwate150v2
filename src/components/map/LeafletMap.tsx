@@ -313,7 +313,7 @@ export function LeafletMap({
   return (
     <div className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "" : "shadow-xl ring-1 ring-white/10"}`}>
       <MapContainer
-        key={centerKey}
+        key={`${centerKey}:${autoFit}`}
         center={[center.lat, center.lng]}
         zoom={zoom}
         className={embedded ? "h-64 w-full" : "h-[60vh] w-full"}

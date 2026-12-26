@@ -40,7 +40,7 @@ test("カメラ映像を撮影して編集・PNG保存へ進める", async ({ pa
   await shutter.click();
   await expect(page).toHaveURL(/\/camera\/edit$/);
   await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "写真を保存", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ファイルをダウンロード", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto")?.startsWith("data:image/png;base64,"))).toBe(true);
 });
 

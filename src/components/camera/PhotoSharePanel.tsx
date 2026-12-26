@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { Copy, Download, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { usePreparedPhoto } from "@/hooks/usePreparedPhoto";
@@ -34,15 +35,20 @@ export function PhotoSharePanel({ build, hasPhoto }: { build: () => Promise<Blob
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [message, setMessage] = useState("");
-  const [downloadUrl, setDownloadUrl] = useState<{ file: File; url: string } | null>(null);
+  const [downloadUrl, setDownloadUrl] = useState<{ file: File; url: string | null } | null>(null);
 
   useEffect(() => {
     if (!file) return;
-    const url = URL.createObjectURL(file);
+    let url: string | null = null;
+    try {
+      url = URL.createObjectURL(file);
+    } catch {
+      // ダウンロード用URLを作れなくても、Fileを使う共有は維持する。
+    }
     // Blob URLは外部リソース。effectで生成・破棄し、生成済みURLだけを表示へ渡す。
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDownloadUrl({ file, url });
-    return () => URL.revokeObjectURL(url);
+    if (url) return () => URL.revokeObjectURL(url);
   }, [file]);
 
   const canShare = file ? supportsPhotoShare(file) : false;
@@ -61,12 +67,12 @@ export function PhotoSharePanel({ build, hasPhoto }: { build: () => Promise<Blob
     try {
       // 本文を併せて渡すと写真を受け取れないSNSがあるため、画像のみを送る。
       await navigator.share({ files: [file] });
-      setMessage("写真を共有先に渡しました。送信・投稿は選んだアプリで確認してください。");
+      setMessage("共有メニューを閉じました。保存・投稿は選んだアプリで確認してください。");
     } catch (cause) {
       if (typeof cause === "object" && cause !== null && "name" in cause && cause.name === "AbortError") {
         setMessage("共有をキャンセルしました。写真はこの画面に残っています。");
       } else {
-        setMessage("共有を開けませんでした。もう一度試すか、写真を保存してSNSで添付してください。");
+        setMessage("共有を開けませんでした。もう一度試すか、画像をダウンロードしてください。");
       }
     } finally {
       busyRef.current = false;
@@ -101,16 +107,35 @@ export function PhotoSharePanel({ build, hasPhoto }: { build: () => Promise<Blob
         </Button>
         {href && !busy && (
           <a href={href} download="iwate-memory.png" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-app-line/30 bg-app-surface px-4 text-sm font-medium text-app-ink-strong">
-            <Download aria-hidden="true" className="h-4 w-4" />写真を保存
+            <Download aria-hidden="true" className="h-4 w-4" />ファイルをダウンロード
           </a>
         )}
       </div>
-      <p className="mt-3 text-xs leading-relaxed text-app-ink-muted">
-        {canShare
-          ? "共有メニューで投稿先を選ぶと、写真が渡されます。表示されるアプリや投稿先は端末・SNSによって異なります。"
-          : file ? "このブラウザでは写真付きの共有メニューを使えません。写真を保存し、SNSの投稿画面で添付してください。"
-          : "編集を終えると、共有する写真を準備します。"}
-      </p>
+      {file && !busy && (
+        <div className="mt-3 space-y-2 text-sm leading-relaxed text-app-ink-muted">
+          {canShare ? (
+            <p>iPhoneの「写真」に保存するには、共有メニューに「画像を保存」があれば選びます。</p>
+          ) : (
+            <p>このブラウザでは写真付きの共有メニューを使えません。画像を保存してSNSで添付してください。</p>
+          )}
+          {href && (
+            <>
+              <p>ダウンロード先はiPhoneの「ファイル」やAndroidの「ダウンロード」で確認できます。</p>
+              <details>
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold text-app-ink-strong">画像を表示して保存</summary>
+                <p className="mb-2">画像を長押しして、保存先を選んでください。</p>
+                <Image src={href} alt="保存用の編集済み写真" width={800} height={800} unoptimized className="h-auto w-full rounded-xl" />
+              </details>
+            </>
+          )}
+          {href === null && (
+            <div role="alert" className="text-app-danger">
+              ダウンロードを準備できませんでした。{" "}
+              <button type="button" onClick={retry} className="min-h-11 underline underline-offset-4">もう一度準備する</button>
+            </div>
+          )}
+        </div>
+      )}
       {error && <div role="alert" className="mt-3 text-sm text-app-danger">{error} <button type="button" onClick={retry} className="min-h-11 underline underline-offset-4">もう一度準備する</button></div>}
       <p role="status" aria-live="polite" className="mt-2 text-sm text-app-ink-strong">{message}</p>
 
@@ -123,7 +148,7 @@ export function PhotoSharePanel({ build, hasPhoto }: { build: () => Promise<Blob
       </div>
       <details className="mt-3 text-xs leading-relaxed text-app-ink-muted">
         <summary className="min-h-11 cursor-pointer py-3 font-semibold">投稿先が見つからないとき</summary>
-        <p>「写真を保存」でダウンロードし、各アプリで写真を選んでください。保存先は端末によって「ファイル」や「ダウンロード」になります。</p>
+        <p>保存した画像を各アプリで選んでください。共有先は端末やアプリによって異なります。</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Instagram・X・Facebook：投稿の作成から、保存した写真を追加。</li>
           <li>LINE：送りたいトークを開き、写真またはファイルを添付。</li>

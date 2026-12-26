@@ -29,7 +29,7 @@ function query(table: string) {
     then: (resolve: (result: unknown) => unknown) => {
       const error = invalidColumn || state.failing === table ? { message: "unavailable" } : null;
       const count = state.zero ? 0 : table === "users" ? (admins ? 2 : 7) : 12;
-      const data = head ? null : table === "users" ? [{ id: 3, auth_id: "A", email: null, display_name: "Traveler", role: "user" }] : [];
+      const data = head ? null : table === "users" && !state.zero ? [{ id: 3, role: "user" }] : [];
       return Promise.resolve(resolve({ data, count: head ? count : null, error, fields }));
     },
   };
@@ -44,18 +44,22 @@ describe("サーバー専用の管理データ", () => {
   it("登録日時列がなくても集計と利用者一覧を取得する", async () => {
     const stats = await fetchAdminDashboardStats();
     expect(stats).toMatchObject({ totalUsers: 7, totalAdmins: 2, totalSpots: 12, totalEvents: 12 });
-    expect(await fetchManageableUsers()).toEqual([{ id: 3, auth_id: "A", email: null, display_name: "Traveler", role: "user" }]);
+    expect(await fetchManageableUsers()).toEqual([{ id: 3, role: "user" }]);
+    expect(state.queries.at(-1)).toBe("users:id,role");
     expect(state.queries.some((query) => query.includes("created_at"))).toBe(false);
   });
   it("一部の取得失敗を0件にせず、成功した集計は残す", async () => {
     state.failing = "users";
+    expect(await fetchManageableUsers()).toBeNull();
     const stats = await fetchAdminDashboardStats();
     expect(stats).toMatchObject({ totalUsers: null, totalAdmins: null, totalSpots: 12, totalEvents: 12 });
   });
   it("実際の0件と設定不足を区別する", async () => {
     state.zero = true;
+    expect(await fetchManageableUsers()).toEqual([]);
     expect((await fetchAdminDashboardStats()).totalUsers).toBe(0);
     state.available = false;
+    expect(await fetchManageableUsers()).toBeNull();
     expect((await fetchAdminDashboardStats()).totalUsers).toBeNull();
   });
 });

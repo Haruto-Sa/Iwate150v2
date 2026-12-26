@@ -120,6 +120,10 @@ test("写真上の文字とスタンプを移動・拡大でき、指を離す�
   const photo = page.getByRole("img", { name: "撮影した岩手旅の写真" });
   const caption = page.getByText("Iwate Trip!", { exact: true });
   await expect(caption).toBeVisible();
+  const resize = page.getByRole("button", { name: "サイズ", exact: true });
+  const download = page.getByRole("link", { name: "ファイルをダウンロード", exact: true });
+  await expect(download).toBeVisible();
+  const toolbarOffset = await resize.evaluate(el => el.getBoundingClientRect().top + scrollY);
   await caption.scrollIntoViewIfNeeded();
   const bounds = (await photo.boundingBox())!;
   const textBounds = (await caption.boundingBox())!;
@@ -130,7 +134,9 @@ test("写真上の文字とスタンプを移動・拡大でき、指を離す�
   await expect.poll(() => caption.evaluate(el => Number.parseFloat((el as HTMLElement).style.left))).toBeCloseTo(35, 0);
   await expect.poll(() => caption.evaluate(el => Number.parseFloat((el as HTMLElement).style.top))).toBeCloseTo(40, 0);
 
-  await page.getByRole("button", { name: "サイズ", exact: true }).click();
+  expect(await resize.evaluate(el => el.getBoundingClientRect().top + scrollY)).toBeCloseTo(toolbarOffset, 0);
+  await resize.click();
+  await expect(resize).toHaveAttribute("aria-pressed", "true");
   await caption.scrollIntoViewIfNeeded();
   const before = await caption.evaluate(el => Number.parseFloat(getComputedStyle(el).fontSize));
   const resizedBounds = (await caption.boundingBox())!;

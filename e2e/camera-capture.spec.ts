@@ -40,7 +40,7 @@ test("カメラ映像を撮影して編集・PNG保存へ進める", async ({ pa
   await shutter.click();
   await expect(page).toHaveURL(/\/camera\/edit$/);
   await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "写真を保存", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ファイルをダウンロード", exact: true })).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto")?.startsWith("data:image/png;base64,"))).toBe(true);
 });
 
@@ -395,6 +395,19 @@ test("録画非対応でも写真撮影を利用できる", async ({ page }) => 
   await expect(page.getByRole("button", { name: "動画", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "写真を撮る", exact: true }).click();
   await expect(page).toHaveURL(/\/camera\/edit$/);
+});
+
+test("録画形式を判定できない端末でも写真を撮って編集へ進める", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {} });
+  });
+  await page.goto("/camera");
+  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "動画", exact: true })).toHaveCount(0);
+  await shutter.click();
+  await expect(page).toHaveURL(/\/camera\/edit$/);
+  await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
 });
 
 test.describe("モデル配置の余白", () => {

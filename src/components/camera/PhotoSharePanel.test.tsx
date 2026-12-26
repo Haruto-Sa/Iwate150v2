@@ -38,8 +38,8 @@ describe("PhotoSharePanel", () => {
     const data = share.mock.calls[0][0];
     expect(Object.keys(data)).toEqual(["files"]);
     expect(data.files[0]).toMatchObject({ name: "iwate-memory.png", type: "image/png", size: 12 });
-    await screen.findByText(/写真を共有先に渡しました/);
-    expect(screen.getByRole("link", { name: "写真を保存" })).toHaveAttribute("download", "iwate-memory.png");
+    await screen.findByText(/共有メニューを閉じました/);
+    expect(screen.getByRole("link", { name: "ファイルをダウンロード" })).toHaveAttribute("download", "iwate-memory.png");
   });
 
   it("prevents repeated taps and recovers from cancellation", async () => {
@@ -52,7 +52,10 @@ describe("PhotoSharePanel", () => {
     expect(share).toHaveBeenCalledTimes(1);
     await act(async () => rejectShare(new DOMException("cancel", "AbortError")));
     expect(screen.getByRole("status")).toHaveTextContent("共有をキャンセルしました");
-    expect(await readyButton()).toBeEnabled();
+    share.mockResolvedValueOnce(undefined);
+    fireEvent.click(await readyButton());
+    await screen.findByText(/共有メニューを閉じました/);
+    expect(share.mock.calls[1][0].files[0]).toBe(share.mock.calls[0][0].files[0]);
   });
 
   it.each(["NotAllowedError", "InvalidStateError", "DataError"])("shows actionable feedback for %s", async (name) => {
@@ -60,13 +63,13 @@ describe("PhotoSharePanel", () => {
     render(<PhotoSharePanel build={build} hasPhoto />);
     fireEvent.click(await readyButton());
     await screen.findByText(/共有を開けませんでした/);
-    expect(screen.getByRole("link", { name: "写真を保存" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "ファイルをダウンロード" })).toBeVisible();
   });
 
   it.each([false, "throws"])("offers photo download when canShare returns %s", async (mode) => {
     canShare.mockImplementation(() => { if (mode === "throws") throw new Error("policy"); return false; });
     render(<PhotoSharePanel build={build} hasPhoto />);
-    await screen.findByRole("link", { name: "写真を保存" });
+    await screen.findByRole("link", { name: "ファイルをダウンロード" });
     expect(screen.getByRole("button", { name: "写真を添付して共有" })).toBeDisabled();
     expect(screen.getByText(/このブラウザでは写真付き/)).toBeVisible();
     expect(share).not.toHaveBeenCalled();
@@ -75,12 +78,23 @@ describe("PhotoSharePanel", () => {
   it("removes the download link and disables sharing immediately after an edit", async () => {
     const { rerender, unmount } = render(<PhotoSharePanel build={build} hasPhoto />);
     await readyButton();
-    await screen.findByRole("link", { name: "写真を保存" });
+    await screen.findByRole("link", { name: "ファイルをダウンロード" });
     rerender(<PhotoSharePanel build={() => new Promise(() => {})} hasPhoto />);
-    expect(screen.queryByRole("link", { name: "写真を保存" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "ファイルをダウンロード" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "写真を準備中…" })).toBeDisabled();
     expect(revoke).toHaveBeenCalledWith("blob:photo");
     unmount();
+  });
+
+  it("allows sharing and retries download preparation if URL creation fails", async () => {
+    vi.mocked(URL.createObjectURL).mockImplementationOnce(() => { throw new Error("unavailable"); });
+    render(<PhotoSharePanel build={build} hasPhoto />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("ダウンロードを準備できませんでした");
+    expect(await readyButton()).toBeEnabled();
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度準備する" }));
+    expect(await screen.findByRole("link")).toHaveAttribute("href", "blob:photo");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the caption selectable if clipboard permission is denied", async () => {

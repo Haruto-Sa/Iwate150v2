@@ -1,17 +1,18 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CalendarBoard } from "./CalendarBoard";
+import { HomeCalendarSwitcher } from "./HomeCalendarSwitcher";
 
 afterEach(() => vi.useRealTimers());
 
 describe("イベントカレンダー", () => {
   it("日付をキーボードで選ぶと複数日にまたがる予定を直下に表示し、月移動で選択を解除する", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 16, 12));
+    vi.setSystemTime(new Date(2026, 8, 30, 23));
     const user = userEvent.setup();
     render(
-      <CalendarBoard
+      <HomeCalendarSwitcher
+        referenceDate="2026-10-16"
         events={[
           {
             id: 1,
@@ -41,5 +42,9 @@ describe("イベントカレンダー", () => {
     expect(
       screen.getByText("この日に登録されたイベントはありません。"),
     ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "縦スクロール表示" }));
+    const current = screen.getByText("TODAY").closest("article");
+    expect(current).toHaveTextContent(/^16/);
+    expect(current).toHaveTextContent("秋の市");
   });
 });

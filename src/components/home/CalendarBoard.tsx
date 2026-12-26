@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 
 type Props = {
   events: Event[];
+  today: Date;
 };
 
 /**
@@ -24,12 +25,11 @@ function toDate(value?: string | null) {
 
 /**
  * 日付からイベントを選択するカレンダー。選択内容は直下に表示する。
- * @param props - 開催予定イベント
+ * @param props - 開催予定イベントと基準日
  * @returns 月間カレンダーと選択日の予定
- * @example <CalendarBoard events={events} />
+ * @example <CalendarBoard events={events} today={today} />
  */
-export function CalendarBoard({ events }: Props) {
-  const today = useMemo(() => new Date(), []);
+export function CalendarBoard({ events, today }: Props) {
   const [currentMonth, setCurrentMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1),
   );
@@ -78,7 +78,7 @@ export function CalendarBoard({ events }: Props) {
   const monthLabel = `${currentMonth.getFullYear()}年 ${String(currentMonth.getMonth() + 1).padStart(2, "0")}月`;
 
   return (
-    <div className="rounded-2xl border border-app-line/15 bg-app-surface p-3 sm:p-5">
+    <div className="rounded-2xl border border-app-line/15 bg-app-surface p-3 max-sm:px-[6px] sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-full items-center justify-between gap-1 text-sm">
           <Button
@@ -127,7 +127,7 @@ export function CalendarBoard({ events }: Props) {
           </span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-1 text-sm">
+      <div className="grid grid-cols-7 gap-1 text-sm max-sm:gap-x-[2px] max-sm:text-[min(0.875rem,24px)]">
         {days.map((cell, index) => {
           if (!cell.date) return <span key={index} />;
           const date = cell.date;

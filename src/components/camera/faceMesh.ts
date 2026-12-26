@@ -1,4 +1,4 @@
-import { createCameraFaceWorker, type CameraFaceTracker, type CameraFaceResults } from "@/lib/cameraFaceWorker";
+import { CAMERA_FACE_TIMEOUT_MS, createCameraFaceWorker, type CameraFaceTracker, type CameraFaceResults } from "@/lib/cameraFaceWorker";
 import { markCameraTiming } from "@/lib/cameraTimings";
 
 export type FaceMeshInstance = CameraFaceTracker;
@@ -123,6 +123,23 @@ export function isFaceMeshModuleArgumentsError(error: unknown): boolean {
 }
 
 /**
+ * Workerを使えない端末でも、各非同期処理の待機に上限を設ける。
+ * @param work - 読み込み、初期化、または1フレームの処理
+ * @returns 期限内に完了した結果
+ * @example await withFaceDeadline(mesh.initialize());
+ */
+async function withFaceDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Face detection timed out")), CAMERA_FACE_TIMEOUT_MS);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * FaceMesh インスタンスを新規生成する。
  *
  * @returns 初期化済み FaceMesh
@@ -140,7 +157,7 @@ async function createFaceMeshInstance(): Promise<FaceMeshInstance> {
   }
   markCameraTiming("face:import:start");
   resetMediaPipeSolutionGlobals();
-  const moduleNamespace = await import("@mediapipe/face_mesh");
+  const moduleNamespace = await withFaceDeadline(import("@mediapipe/face_mesh"));
   markCameraTiming("face:import:end");
   const FaceMesh = resolveMediaPipeExport<FaceMeshConstructor>(moduleNamespace, "FaceMesh");
   if (!FaceMesh) {
@@ -149,18 +166,47 @@ async function createFaceMeshInstance(): Promise<FaceMeshInstance> {
   const faceMesh = new FaceMesh({
     locateFile: (file) => resolveFaceMeshAssetUrl(file),
   });
-  if (typeof faceMesh.initialize === "function") {
-    markCameraTiming("face:initialize:start");
-    await faceMesh.initialize();
-    markCameraTiming("face:initialize:end");
+  let closed = false;
+  const tracker: FaceMeshInstance = {
+    /** @param listener - 現在の画面の通知先 @returns なし @example tracker.onResults(handler); */
+    onResults(listener) {
+      faceMesh.onResults(results => { if (!closed) listener(results); });
+    },
+    /** @param input - カメラ映像 @returns 1フレームの完了 @example await tracker.send({ image }); */
+    async send(input) {
+      if (closed) throw new Error("Face detector is closed");
+      try {
+        await withFaceDeadline(faceMesh.send(input));
+      } catch (error) {
+        void tracker.close();
+        throw error;
+      }
+    },
+    /** @returns 検出器の解放完了 @example await tracker.close(); */
+    async close() {
+      if (closed) return;
+      closed = true;
+      forgetFailedFaceMeshInstance(tracker);
+      try { await faceMesh.close(); } catch { /* 破棄済みの検出器を再利用しない */ }
+    },
+  };
+  try {
+    if (typeof faceMesh.initialize === "function") {
+      markCameraTiming("face:initialize:start");
+      await withFaceDeadline(faceMesh.initialize());
+      markCameraTiming("face:initialize:end");
+    }
+    faceMesh.setOptions({
+      maxNumFaces: 1,
+      refineLandmarks: false,
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    return tracker;
+  } catch (error) {
+    void tracker.close();
+    throw error;
   }
-  faceMesh.setOptions({
-    maxNumFaces: 1,
-    refineLandmarks: false,
-    minDetectionConfidence: 0.5,
-    minTrackingConfidence: 0.5,
-  });
-  return faceMesh;
 }
 
 /**

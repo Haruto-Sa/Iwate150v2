@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraFaceTracker } from "@/lib/cameraFaceWorker";
 
 const { createWorker } = vi.hoisted(() => ({ createWorker: vi.fn() }));
-vi.mock("@/lib/cameraFaceWorker", () => ({ createCameraFaceWorker: createWorker }));
+vi.mock("@/lib/cameraFaceWorker", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/cameraFaceWorker")>(), createCameraFaceWorker: createWorker,
+}));
 vi.mock("@/lib/cameraTimings", () => ({ markCameraTiming: vi.fn() }));
 
 beforeEach(() => {

@@ -324,17 +324,31 @@ export async function fetchEvents(options: FetchEventsOptions = {}): Promise<Eve
     return typeof options.limit === "number" ? base.slice(0, options.limit) : base;
   }
 
-  if (!client) return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
-  const { data, error } = await client
-    .from("events")
-    .select("*")
-    .order("start_date", { ascending: true })
-    .order("id", { ascending: true });
-  if (error) {
-    console.warn("[supabase] events fetch error, fallback to mock", error);
-    return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
+  if (client) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // 通信側が中断に応答しなくても、公式日程の表示を待たせ続けない。
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("events timeout")), 10_000);
+    });
+    try {
+      const { data, error } = await Promise.race([
+        client.from("events").select("*")
+          .order("start_date", { ascending: true })
+          .order("id", { ascending: true })
+          .abortSignal(controller.signal),
+        timeout,
+      ]);
+      if (error) throw error;
+      return applyEventFilters((data ?? []) as Event[]);
+    } catch {
+      console.warn("[supabase] events fetch error, fallback to mock");
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
   }
-  return applyEventFilters((data ?? []) as Event[]);
+  return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
 }
 
 // ─────────────────────────────────────────────────────────────

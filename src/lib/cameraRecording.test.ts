@@ -59,6 +59,23 @@ describe("bounded camera recording", () => {
     await cancelled;
   });
 
+  it("録画形式の判定が例外でも写真撮影の初期化を中断しない", () => {
+    vi.mocked(MediaRecorder.isTypeSupported).mockImplementation(() => {
+      throw new DOMException("Recording unavailable", "NotSupportedError");
+    });
+    expect(getCameraRecordingMime()).toBeNull();
+    expect(MediaRecorder.isTypeSupported).toHaveBeenCalled();
+    expect(canvas.captureStream).not.toHaveBeenCalled();
+  });
+
+  it("最初の形式だけが例外なら、次の対応形式を選ぶ", () => {
+    vi.mocked(MediaRecorder.isTypeSupported).mockImplementationOnce(() => {
+      throw new DOMException("Unsupported codec", "NotSupportedError");
+    });
+    expect(getCameraRecordingMime()).toBe("video/webm");
+    expect(MediaRecorder.isTypeSupported).toHaveBeenCalledWith("video/webm");
+  });
+
   it("selects a supported format and returns the final chunk with earlier chunks", async () => {
     expect(getCameraRecordingMime()).toBe("video/webm");
     const recording = startCameraRecording(canvas, vi.fn(), vi.fn());

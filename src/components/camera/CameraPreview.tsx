@@ -36,7 +36,7 @@ export function CameraPreview({ videoRef, overlayCanvasRef, canvasRef, activeFac
       <div className="relative aspect-[4/3] w-full max-h-[calc(100dvh-8rem)] overflow-hidden rounded-3xl border border-app-line/10 bg-app-surface sm:aspect-[16/10]">
         <video
           ref={videoRef}
-          className="h-full w-full object-cover"
+          className="absolute inset-0 h-full w-full object-cover"
           muted
           playsInline
           style={{ transform: activeFacingMode === "user" ? "scaleX(-1)" : "none" }}
@@ -101,12 +101,11 @@ export function CameraPreview({ videoRef, overlayCanvasRef, canvasRef, activeFac
             >
               {captureMode === "video" ? (videoBusy ? <Square className="h-7 w-7 fill-current text-app-danger" aria-hidden="true" /> : <Video className="h-7 w-7" aria-hidden="true" />) : remaining !== null ? <X className="h-7 w-7" aria-hidden="true" /> : <CameraIcon className="h-7 w-7" aria-hidden="true" />}
             </button>
-            {/* 内カメ/外カメ切替ボタン（モバイルのみ表示） */}
             {status === "ready" && (
               <button
                 onClick={switchCamera}
                 disabled={videoBusy}
-                className="pointer-events-auto grid h-11 w-11 place-items-center rounded-full bg-app-surface/80 text-app-ink-strong shadow-lg backdrop-blur transition active:scale-95 sm:hidden"
+                className="pointer-events-auto grid h-11 w-11 place-items-center rounded-full bg-app-surface/80 text-app-ink-strong shadow-lg backdrop-blur transition active:scale-95"
                 aria-label="カメラ切替"
               >
                 <SwitchCamera className="h-5 w-5" />

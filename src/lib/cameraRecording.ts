@@ -20,7 +20,10 @@ export function getCameraRecordingMime(): string | null {
     typeof HTMLCanvasElement === "undefined" ||
     typeof HTMLCanvasElement.prototype.captureStream !== "function") return null;
   return ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp8", "video/webm"]
-    .find((mime) => MediaRecorder.isTypeSupported(mime)) ?? null;
+    .find((mime) => {
+      // 一部の端末では未対応形式の問い合わせが例外になる。次の形式を試す。
+      try { return MediaRecorder.isTypeSupported(mime); } catch { return false; }
+    }) ?? null;
 }
 
 /**

@@ -2,7 +2,8 @@
 
 import type { AnchorHTMLAttributes } from "react";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import type { City, Event, Spot } from "@/lib/types";
 
@@ -33,10 +34,6 @@ vi.mock("@/components/ui/GlassCard", () => ({
   ),
 }));
 
-vi.mock("@/components/home/HomeCalendarSwitcher", () => ({
-  HomeCalendarSwitcher: () => <div>calendar</div>,
-}));
-
 vi.mock("@/lib/storage", () => ({
   getImageUrl: (path: string) => path,
 
@@ -48,7 +45,7 @@ vi.mock("@/lib/storageServer", () => ({
 
 vi.mock("@/lib/supabaseClient", () => ({
   fetchCities: (...args: unknown[]) => mockFetchCities(...args),
-  fetchEvents: (...args: unknown[]) => mockFetchEvents(...args),
+  fetchHomeEvents: (...args: unknown[]) => mockFetchEvents(...args),
   fetchSpots: (...args: unknown[]) => mockFetchSpots(...args),
 }));
 
@@ -85,10 +82,28 @@ describe("Home page", () => {
     mockFetchSpots.mockResolvedValue(spots);
   });
 
+  afterEach(() => vi.useRealTimers());
+
+  it("イベント取得と両カレンダーはサーバーで決めた日本時間の基準日を使う", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-19T15:00:00Z"));
+    const home = await Home();
+    expect(mockFetchEvents).toHaveBeenCalledExactlyOnceWith("2026-03-20");
+
+    // 端末の時計が翌月でも、初回描画と表示切り替えで同じ日を示す。
+    vi.setSystemTime(new Date("2026-04-01T12:00:00Z"));
+    render(home);
+    expect(screen.getByRole("button", { name: "2026年3月20日、イベント1件" })).toHaveAttribute("aria-current", "date");
+    await userEvent.click(screen.getByRole("button", { name: "縦スクロール表示" }));
+    expect(screen.getByText("2026年 03月")).toBeVisible();
+    const currentDay = screen.getByText("TODAY").closest("article");
+    expect(currentDay).toHaveTextContent(/^20/);
+    expect(currentDay).toHaveTextContent("盛岡春まつり");
+  });
+
   it("shows upcoming picks when events exist", async () => {
     render(await Home());
 
-    expect(mockFetchEvents).toHaveBeenCalledWith();
     expect(screen.getByRole("heading", { name: /^イベント$/ })).toBeInTheDocument();
     expect(screen.getByText("盛岡春まつり")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "イベントを探す" })).toHaveAttribute("href", "/search?tab=event");

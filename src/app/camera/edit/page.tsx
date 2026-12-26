@@ -277,8 +277,6 @@ export default function CameraEditPage() {
         </div>
       </div>
 
-      {photo && <PhotoSharePanel build={generateImage} hasPhoto={Boolean(photo)} />}
-
       {photo && <>
       <EditorToolPanel
         editMode={editMode}
@@ -295,6 +293,7 @@ export default function CameraEditPage() {
         setTexts={setTexts}
         fontOptions={fontOptions}
       />
+      <PhotoSharePanel build={generateImage} hasPhoto={Boolean(photo)} />
       </>}
     </div>
   );

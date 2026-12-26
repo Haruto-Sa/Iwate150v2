@@ -1,0 +1,40 @@
+{
+  "fetchedAt": "2026-12-26T19:21:54.332Z",
+  "events": [
+    {
+      "title": "ヘンリー・ムーア展 －彫刻の森美術館所蔵作品による－",
+      "start_date": "2026-11-21",
+      "end_date": "2026-12-13",
+      "url": "https://www.ima.or.jp/renewal/exhibitions.html#moore",
+      "cancelled": false
+    },
+    {
+      "title": "トーベとムーミン展 ～とっておきのものを探しに～",
+      "start_date": "2026-12-26",
+      "end_date": "2027-02-28",
+      "url": "https://www.ima.or.jp/renewal/exhibitions.html#moomin",
+      "cancelled": false
+    },
+    {
+      "title": "アートフェスタいわて2026",
+      "start_date": "2027-03-13",
+      "end_date": "2027-03-28",
+      "url": "https://www.ima.or.jp/renewal/exhibitions.html#artfesta",
+      "cancelled": false
+    },
+    {
+      "title": "コレクション展 第3期 特集：新収蔵作品のご紹介2",
+      "start_date": "2026-10-18",
+      "end_date": "2027-01-24",
+      "url": "https://www.ima.or.jp/renewal/exhibitions.html#collection3",
+      "cancelled": false
+    },
+    {
+      "title": "コレクション展 第4期",
+      "start_date": "2027-01-30",
+      "end_date": "2027-04-18",
+      "url": "https://www.ima.or.jp/renewal/exhibitions.html#collection4",
+      "cancelled": false
+    }
+  ]
+}

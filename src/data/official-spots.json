@@ -58,5 +58,53 @@
     "coordinateSource": "https://iwatetabi.jp/spots/66570/",
     "coordinateNote": "公式観光ページの埋め込み地図のq座標。ジャンルは既存分類の体験に対応。",
     "verifiedOn": "2026-10-24", "mockId": 9, "mockCityId": 7, "mockGenreId": 4
+  },
+  {
+    "name": "不動の滝",
+    "description": "桜松神社の境内で、高さ約15メートルの滝と岩肌に安置された不動明王を眺める。",
+    "city": "八幡平市", "cityKana": "はちまんたいし", "region": "県央", "genre": "自然",
+    "lat": 40.0643996, "lng": 141.0605375,
+    "address": "岩手県八幡平市高畑",
+    "referenceUrl": "https://iwatetabi.jp/spots/5574/",
+    "sourceUrl": "https://iwatetabi.jp/spots/5574/",
+    "coordinateSource": "https://iwatetabi.jp/spots/5574/",
+    "coordinateNote": "公式観光ページの埋め込み地図のq座標。",
+    "verifiedOn": "2026-12-27", "mockId": 10, "mockCityId": 8, "mockGenreId": 2
+  },
+  {
+    "name": "陸前高田 発酵パーク CAMOCY（カモシー）",
+    "description": "醸造の町・今泉で、塩麹を使った三陸の魚料理や発酵食品を取り入れた総菜を味わう。",
+    "city": "陸前高田市", "cityKana": "りくぜんたかたし", "region": "沿岸", "genre": "グルメ",
+    "lat": 39.0078785, "lng": 141.6164267,
+    "address": "岩手県陸前高田市気仙町町308-5",
+    "referenceUrl": "https://iwatetabi.jp/spots/70502/",
+    "sourceUrl": "https://iwatetabi.jp/spots/70502/",
+    "coordinateSource": "https://iwatetabi.jp/spots/70502/",
+    "coordinateNote": "公式観光ページの埋め込み地図のq座標。",
+    "verifiedOn": "2026-12-27", "mockId": 11, "mockCityId": 9, "mockGenreId": 3
+  },
+  {
+    "name": "種市海浜公園海水浴場",
+    "description": "洋野町の海辺で砂浜を歩く。海水浴を楽しむときは、開設期間と当日の遊泳情報を確認しよう。",
+    "city": "洋野町", "cityKana": "ひろのちょう", "region": "県北", "genre": "自然",
+    "lat": 40.401120605083, "lng": 141.72001653936,
+    "address": "岩手県九戸郡洋野町種市",
+    "referenceUrl": "https://iwatetabi.jp/spots/68234/",
+    "sourceUrl": "https://iwatetabi.jp/spots/68234/",
+    "coordinateSource": "https://iwatetabi.jp/spots/68234/",
+    "coordinateNote": "公式観光ページの埋め込み地図のq座標。",
+    "verifiedOn": "2026-12-27", "mockId": 12, "mockCityId": 10, "mockGenreId": 2
+  },
+  {
+    "name": "蔵元 レストラン世嬉の一",
+    "description": "一関の酒蔵を訪ね、地元の食材を使った料理や郷土の味を楽しむ。",
+    "city": "一関市", "cityKana": "いちのせきし", "region": "県南", "genre": "グルメ",
+    "lat": 38.9314506, "lng": 141.1324331,
+    "address": "岩手県一関市田村町5-42",
+    "referenceUrl": "https://iwatetabi.jp/spots/68037/",
+    "sourceUrl": "https://iwatetabi.jp/spots/68037/",
+    "coordinateSource": "https://iwatetabi.jp/spots/68037/",
+    "coordinateNote": "公式観光ページの埋め込み地図のq座標。",
+    "verifiedOn": "2026-12-27", "mockId": 13, "mockCityId": 11, "mockGenreId": 3
   }
 ]

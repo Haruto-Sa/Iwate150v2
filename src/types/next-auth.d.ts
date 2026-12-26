@@ -17,5 +17,6 @@ declare module "next-auth/jwt" {
   interface JWT {
     role?: "user" | "admin" | "super_admin";
     displayName?: string;
+    sessionDeadline?: number;
   }
 }

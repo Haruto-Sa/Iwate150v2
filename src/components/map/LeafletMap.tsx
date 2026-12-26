@@ -2,8 +2,8 @@
 
 import "leaflet/dist/leaflet.css";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { DivIcon, Icon } from "leaflet";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DivIcon, Icon, Map as Leaflet } from "leaflet";
 import type { MarkerProps } from "react-leaflet";
 import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from "@/lib/config";
 import { Button } from "@/components/ui/Button";
@@ -48,6 +48,7 @@ const MapMarker = dynamic<MarkerProps>(
 type AutoFitMapViewProps = {
   points: Array<{ lat: number; lng: number }>;
   fitKey: string;
+  onStampView?: (map: Leaflet) => void;
 };
 
 const AutoFitMapView = dynamic<AutoFitMapViewProps>(
@@ -61,7 +62,7 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
      * @param props - 自動フィット設定
      * @returns 描画要素なし
      */
-    function AutoFitMapViewInner({ points, fitKey }: AutoFitMapViewProps) {
+    function AutoFitMapViewInner({ points, fitKey, onStampView }: AutoFitMapViewProps) {
       const map = useMap();
       const pointsRef = useRef(points);
 
@@ -90,6 +91,19 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
           maxZoom: 16,
         });
       }, [fitKey, map]);
+
+      useEffect(() => {
+        if (!onStampView) return;
+        /**
+         * 最新の縮尺を親へ渡す。
+         * @returns なし
+         * @example refresh();
+         */
+        const refresh = () => onStampView(map);
+        refresh();
+        map.on("zoomend", refresh);
+        return () => { map.off("zoomend", refresh); };
+      }, [map, onStampView]);
 
       return null;
     }
@@ -159,11 +173,33 @@ export function LeafletMap({
   const userPos = userPosition ?? locatedUserPos;
   const [defaultIcon, setDefaultIcon] = useState<Icon | null>(null);
   const [stampIcons, setStampIcons] = useState<{
+    group: (count: number) => DivIcon;
     target: DivIcon;
     earned: DivIcon;
   } | null>(null);
   const [userIcon, setUserIcon] = useState<DivIcon | null>(null);
   const centerKey = `${center.lat.toFixed(6)}:${center.lng.toFixed(6)}`;
+  const [stampView, setStampView] = useState<{ map: Leaflet; zoom: number } | null>(null);
+  /**
+   * スタンプ地図の表示縮尺を記録する。
+   * @param map - 操作中の地図
+   * @returns なし
+   * @example updateStampView(map);
+   */
+  const updateStampView = useCallback((map: Leaflet) => setStampView({ map, zoom: map.getZoom() }), []);
+  const stampMode = visitedSpotIds !== undefined;
+  const markerGroups = useMemo(() => {
+    if (!stampMode || !stampView) return markers.map(spot => [spot]);
+    // 表示座標で重なる印は一つにまとめ、拡大時に元の地点へ戻す。
+    const groups: { x: number; y: number; spots: Spot[] }[] = [];
+    for (const spot of markers) {
+      const { x, y } = stampView.map.project([spot.lat, spot.lng], stampView.zoom);
+      const match = groups.find(group => Math.abs(group.x - x) < 32 && Math.abs(group.y - y) < 32);
+      if (match) match.spots.push(spot);
+      else groups.push({ x, y, spots: [spot] });
+    }
+    return groups.map(group => group.spots);
+  }, [markers, stampMode, stampView]);
   const markerImagePaths = useMemo(
     () =>
       showImages
@@ -180,6 +216,18 @@ export function LeafletMap({
     import("leaflet").then(({ Icon, divIcon }) => {
       if (cancelled) return;
       setStampIcons({
+        /**
+         * 重なる地点数を表示する。
+         * @param count - グループ内の施設数
+         * @returns 地図の印
+         * @example stampIcons.group(3);
+         */
+        group: count => divIcon({
+          className: "stamp-map-marker",
+          html: `<span style="display:grid;place-items:center;width:30px;height:30px;border:2px solid #205442;border-radius:50%;background:#fff;color:#205442;font-size:16px;font-weight:bold">${count}<span class="sr-only">件のスポット</span></span>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        }),
         target: divIcon({
           className: "stamp-map-marker",
           html: '<span style="display:grid;place-items:center;width:30px;height:30px;border:2px solid #205442;border-radius:50%;background:#fff;color:#205442;font-size:20px">○</span>',
@@ -276,8 +324,8 @@ export function LeafletMap({
         zoomControl={!embedded}
       >
         <TileLayer key={tileAttempt} url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} eventHandlers={{ tileerror: () => setTileFailed(true) }} />
-        <AutoFitMapView points={fitPoints} fitKey={fitKey} />
-        {markers.map((spot) => {
+        <AutoFitMapView points={fitPoints} fitKey={fitKey} onStampView={stampMode ? updateStampView : undefined} />
+        {markerGroups.map(([spot, ...nearby]) => {
           const imagePath = showImages
             ? (spot.image_thumb_path ?? spot.image_path ?? null)
             : null;
@@ -292,9 +340,8 @@ export function LeafletMap({
                 : "対象スポット";
           const icon =
             stampStatus && stampIcons
-              ? stampStatus === "取得済み"
-                ? stampIcons.earned
-                : stampIcons.target
+              ? nearby.length ? stampIcons.group(nearby.length + 1)
+                : stampStatus === "取得済み" ? stampIcons.earned : stampIcons.target
               : defaultIcon;
           return (
             <MapMarker
@@ -305,7 +352,7 @@ export function LeafletMap({
               zIndexOffset={stampStatus === "取得済み" ? 1000 : 0}
               {...(icon ? { icon } : {})}
             >
-              <div className="space-y-1 text-sm">
+              <div className={nearby.length ? "max-h-48 space-y-1 overflow-y-auto text-sm" : "space-y-1 text-sm"}>
                 <p className="font-semibold">{spot.name}</p>
                 {stampStatus && <p>{stampStatus}</p>}
                 {imageUrl && (
@@ -347,6 +394,14 @@ export function LeafletMap({
                     </Button>
                   )}
                 </div>
+                {nearby.map(other => (
+                  <div key={other.id} className="border-t pt-2">
+                    <p className="font-semibold">{other.name}</p>
+                    <p>{stampProgressKnown && visitedSpotIds?.includes(other.id) ? "取得済み" : "対象スポット"}</p>
+                    {other.reference_url && <ConfirmedExternalLink className="block underline" href={other.reference_url}>関連リンク</ConfirmedExternalLink>}
+                    {showDetailLinks && <a className="block underline" href={getSpotHref(other)}>詳細を見る</a>}
+                  </div>
+                ))}
               </div>
             </MapMarker>
           );

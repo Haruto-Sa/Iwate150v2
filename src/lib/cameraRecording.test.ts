@@ -142,6 +142,13 @@ describe("bounded camera recording", () => {
     expect(() => startCameraRecording(canvas, vi.fn(), vi.fn())).toThrow("unavailable");
   });
 
+  it("falls back to photos when a partial MediaRecorder has no format probe", () => {
+    vi.stubGlobal("MediaRecorder", class {});
+    expect(getCameraRecordingMime()).toBeNull();
+    expect(() => startCameraRecording(canvas, vi.fn(), vi.fn())).toThrow("unavailable");
+    expect(canvas.captureStream).not.toHaveBeenCalled();
+  });
+
   it("refuses oversized output before creating the encoder", () => {
     canvas.width = 721;
     expect(() => startCameraRecording(canvas, vi.fn(), vi.fn())).toThrow("size limit");

@@ -3,7 +3,7 @@
 import { useMenuLanguage } from "@/lib/menuLanguage";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePublicPathname } from "@/hooks/usePublicPathname";
 import { navIcons } from "@/lib/icons";
 import { MOBILE_NAV_ITEMS, SECRET_WORKSPACE_PATH } from "@/lib/config";
 
@@ -16,7 +16,7 @@ const navItems = MOBILE_NAV_ITEMS;
  */
 export function MobileNav() {
   const { language, messages } = useMenuLanguage();
-  const pathname = usePathname();
+  const pathname = usePublicPathname();
   const secretWorkspaceRoute =
     pathname === SECRET_WORKSPACE_PATH || pathname.startsWith(`${SECRET_WORKSPACE_PATH}/`);
   if (secretWorkspaceRoute) {

@@ -490,9 +490,10 @@ export async function loadStampCatalog(): Promise<StampCatalog> {
 
 /**
  * ホーム用に公式日程と公開カタログを統合する。
+ * @param referenceDate - カレンダーと共通の日本時間の基準日（YYYY-MM-DD）
  * @returns 開催中・開催予定のイベント
  * @example await fetchHomeEvents()
  */
-export async function fetchHomeEvents(): Promise<HomeEvent[]> {
-  return homeEvents(await fetchEvents());
+export async function fetchHomeEvents(referenceDate = getCurrentDateKey()): Promise<HomeEvent[]> {
+  return homeEvents(await fetchEvents({ referenceDate }), referenceDate);
 }

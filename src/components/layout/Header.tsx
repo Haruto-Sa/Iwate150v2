@@ -4,7 +4,7 @@ import { OnboardingOverlay } from "@/components/onboarding/OnboardingOverlay";
 import { useMenuLanguage } from "@/lib/menuLanguage";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePublicPathname } from "@/hooks/usePublicPathname";
 import { Compass } from "lucide-react";
 import {
   APP_TITLE,
@@ -34,7 +34,7 @@ function isSecretWorkspaceRoute(pathname: string): boolean {
  */
 export function Header() {
   const { language, messages } = useMenuLanguage();
-  const pathname = usePathname();
+  const pathname = usePublicPathname();
   const { signOut } = useAuthSession();
   const secretWorkspaceRoute = isSecretWorkspaceRoute(pathname);
 

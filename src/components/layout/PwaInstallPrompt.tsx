@@ -6,7 +6,7 @@ import { useMenuLanguage } from "@/lib/menuLanguage";
 
 import { useMemo, useState } from "react";
 import { Download, Share2 } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePublicPathname } from "@/hooks/usePublicPathname";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Button } from "@/components/ui/Button";
 import { useInstallPrompt } from "@/hooks/useInstallPrompt";
@@ -20,7 +20,7 @@ import { useInstallPrompt } from "@/hooks/useInstallPrompt";
  */
 export function PwaInstallPrompt() {
   const { language, messages } = useMenuLanguage();
-  const pathname = usePathname();
+  const pathname = usePublicPathname();
   const guidePath = getGuidePath(pathname);
   const pageGuideCompleted = usePageGuideCompleted(guidePath);
   const pageGuideVisible = usePageGuideVisible(guidePath);

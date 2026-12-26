@@ -16,7 +16,8 @@ export type CameraRecording = {
  * @example const mime = getCameraRecordingMime();
  */
 export function getCameraRecordingMime(): string | null {
-  if (typeof MediaRecorder === "undefined" || typeof HTMLCanvasElement === "undefined" ||
+  if (typeof MediaRecorder !== "function" || typeof MediaRecorder.isTypeSupported !== "function" ||
+    typeof HTMLCanvasElement === "undefined" ||
     typeof HTMLCanvasElement.prototype.captureStream !== "function") return null;
   return ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp8", "video/webm"]
     .find((mime) => MediaRecorder.isTypeSupported(mime)) ?? null;

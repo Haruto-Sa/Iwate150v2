@@ -397,6 +397,19 @@ test("録画非対応でも写真撮影を利用できる", async ({ page }) => 
   await expect(page).toHaveURL(/\/camera\/edit$/);
 });
 
+test("録画形式を判定できない端末でも写真を撮って編集へ進める", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: class {} });
+  });
+  await page.goto("/camera");
+  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  await expect(page.getByRole("button", { name: "動画", exact: true })).toHaveCount(0);
+  await shutter.click();
+  await expect(page).toHaveURL(/\/camera\/edit$/);
+  await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+});
+
 test.describe("モデル配置の余白", () => {
   test.use({ serviceWorkers: "block" });
   test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {

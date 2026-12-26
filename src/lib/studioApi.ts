@@ -4,11 +4,11 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { AdminServerConfigError, AdminServerNotFoundError } from "@/lib/adminServer";
 import { fetchAppUserByIdentity } from "@/lib/authServer";
-import type { User } from "@/lib/types";
+import type { AdminUserSummary } from "@/lib/types";
 
 type StudioAccessResult =
   | {
-      currentUser: User;
+      currentUser: AdminUserSummary;
       response?: never;
     }
   | {

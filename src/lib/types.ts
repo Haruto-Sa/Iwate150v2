@@ -122,7 +122,7 @@ export type AdminDashboardStats = {
   latestEvents: AdminDashboardEventSummary[];
 };
 
-export type AdminUserSummary = Pick<User, "id" | "auth_id" | "email" | "display_name" | "role">;
+export type AdminUserSummary = Pick<User, "id" | "role">;
 
 export type AdminSpotCreateInput = Omit<Spot, "id">;
 

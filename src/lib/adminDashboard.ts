@@ -79,23 +79,23 @@ export async function fetchAdminDashboardStats(): Promise<AdminDashboardStats> {
  * 管理対象ユーザー一覧を取得する。
  *
  * @param limit - 最大件数
- * @returns 管理対象ユーザー配列
+ * @returns 利用者番号と権限の一覧。取得失敗時はnull
  * @example
  * const users = await fetchManageableUsers(200);
  */
-export async function fetchManageableUsers(limit = 200): Promise<AdminUserSummary[]> {
+export async function fetchManageableUsers(limit = 200): Promise<AdminUserSummary[] | null> {
   const client = getServerAdminClient();
-  if (!client) return [];
+  if (!client) return null;
   const safeLimit = Math.min(Math.max(Math.floor(limit), 1), 500);
   const { data, error } = await client
     .from("users")
-    .select("id,auth_id,email,display_name,role")
+    .select("id,role")
     .order("id", { ascending: false })
     .limit(safeLimit);
 
   if (error) {
-    console.warn("[supabase] manageable users fetch error:", error);
-    return [];
+    console.warn("[supabase] manageable users fetch error");
+    return null;
   }
-  return (data ?? []) as AdminUserSummary[];
+  return data ?? null;
 }

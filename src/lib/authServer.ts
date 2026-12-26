@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { User, UserRole } from "@/lib/types";
+import type { AdminUserSummary, UserRole } from "@/lib/types";
 
 type IdentityPayload = {
   identityId: string;
@@ -50,23 +50,23 @@ export function isUserRole(value: unknown): value is UserRole {
 }
 
 /**
- * identity ID で公開ユーザーを取得する。
+ * 管理者の認可に必要な利用者番号と現在の権限を取得する。
  *
  * @param identityId - 認証 ID
  * @returns ユーザー。取得不可時は null
  * @example
  * await fetchAppUserByIdentity("user_123");
  */
-export async function fetchAppUserByIdentity(identityId: string): Promise<User | null> {
+export async function fetchAppUserByIdentity(identityId: string): Promise<AdminUserSummary | null> {
   const client = getServerAdminClient();
   if (!client) return null;
 
-  const { data, error } = await client.from("users").select("*").eq("auth_id", identityId).maybeSingle();
+  const { data, error } = await client.from("users").select("id,role").eq("auth_id", identityId).maybeSingle();
   if (error) {
     console.warn("[auth] app user lookup failed");
     return null;
   }
-  return (data as User | null) ?? null;
+  return data ? { id: data.id, role: data.role } : null;
 }
 
 /**
@@ -78,16 +78,20 @@ export async function fetchAppUserByIdentity(identityId: string): Promise<User |
  * @example
  * await syncAppUserFromIdentity({ identityId: "user_123" });
  */
-export async function syncAppUserFromIdentity(payload: IdentityPayload): Promise<User | null> {
-  const existing = await fetchAppUserByIdentity(payload.identityId);
-
-  if (!getServerAdminClient()) return null;
-
+export async function syncAppUserFromIdentity(payload: IdentityPayload): Promise<AdminUserSummary | null> {
   const client = getServerAdminClient();
-  if (!client) return existing;
+  if (!client) return null;
 
+  // 旧プロフィール消去の要否をサインイン時だけ確認する。取得失敗時には新規作成しない。
+  const { data: existing, error: lookupError } = await client.from("users")
+    .select("id,role,email,display_name").eq("auth_id", payload.identityId).maybeSingle();
+  if (lookupError) {
+    console.warn("[auth] app user lookup failed");
+    return null;
+  }
   if (existing) {
-    if (existing.email === null && existing.display_name === "Traveler") return existing;
+    const summary = { id: existing.id, role: existing.role };
+    if (existing.email === null && existing.display_name === "Traveler") return summary;
 
     const { data, error } = await client
       .from("users")
@@ -96,14 +100,14 @@ export async function syncAppUserFromIdentity(payload: IdentityPayload): Promise
         display_name: "Traveler",
       })
       .eq("id", existing.id)
-      .select("*")
+      .select("id,role")
       .single();
 
     if (error) {
       console.warn("[auth] app user update failed");
-      return existing;
+      return summary;
     }
-    return data as User;
+    return data ? { id: data.id, role: data.role } : null;
   }
 
   const { data, error } = await client
@@ -114,7 +118,7 @@ export async function syncAppUserFromIdentity(payload: IdentityPayload): Promise
       display_name: "Traveler",
       role: "user",
     })
-    .select("*")
+    .select("id,role")
     .single();
 
   if (error) {
@@ -123,5 +127,5 @@ export async function syncAppUserFromIdentity(payload: IdentityPayload): Promise
     console.warn("[auth] app user insert failed");
     return null;
   }
-  return data as User;
+  return data ? { id: data.id, role: data.role } : null;
 }

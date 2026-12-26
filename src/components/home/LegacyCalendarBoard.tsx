@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 
 type Props = {
   events: Event[];
+  today: Date;
 };
 
 function toDate(value?: string | null) {
@@ -18,8 +19,13 @@ function toDate(value?: string | null) {
 
 const weekJa = ["日", "月", "火", "水", "木", "金", "土"];
 
-export function LegacyCalendarBoard({ events }: Props) {
-  const today = useMemo(() => new Date(), []);
+/**
+ * 日ごとの予定を一覧表示する。
+ * @param props - 開催予定イベントと基準日
+ * @returns 縦スクロールカレンダー
+ * @example <LegacyCalendarBoard events={events} today={today} />
+ */
+export function LegacyCalendarBoard({ events, today }: Props) {
   const [currentMonth, setCurrentMonth] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );

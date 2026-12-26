@@ -36,11 +36,14 @@ test("遠方のスポットを広げても指定地点が中央に残り、現�
     }
   });
   await page.goto("/spots/2");
+  // 地図の遅延描画でリンクが移動するため、詳細のピン表示後に操作する。
+  await expect(page.getByTitle("中尊寺 金色堂", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "地図を広げる" }).click();
   await expect(page).toHaveURL(/\/map\?focus=2$/);
   const marker = page.getByTitle("中尊寺 金色堂", { exact: true });
   await expect(marker).toBeVisible();
-  await expect.poll(() => marker.evaluate(pin => {
+  /** 指定ピンの位置と縮尺を確認する。@returns 中央に拡大表示中か @example await isFocused(); */
+  const isFocused = () => marker.evaluate(pin => {
     const map = pin.closest(".leaflet-container")!;
     const bounds = map.getBoundingClientRect();
     const point = pin.getBoundingClientRect();
@@ -49,7 +52,22 @@ test("遠方のスポットを広げても指定地点が中央に残り、現�
     return Math.abs(point.bottom - (bounds.top + bounds.height / 2)) <= 2 &&
       Math.abs(point.left + point.width / 2 - (bounds.left + bounds.width / 2)) <= 2 &&
       tiles.some(tile => Number(new URL(tile.src).pathname.split("/")[1]) >= 14);
+  });
+  await expect.poll(isFocused).toBe(true);
+  const all = page.getByRole("checkbox", { name: "すべての観光地を表示する" });
+  await all.check();
+  // 全域へ切り替わり、内陸の中尊寺と沿岸寄りの龍泉洞が同時に地図内へ収まるのを待つ。
+  await expect.poll(() => page.locator(".leaflet-container").evaluate(map => {
+    const bounds = map.getBoundingClientRect();
+    return ["中尊寺 金色堂", "龍泉洞"].every(title => {
+      const pin = map.querySelector(`[title="${title}"]`)?.getBoundingClientRect();
+      return pin && pin.left >= bounds.left && pin.right <= bounds.right &&
+        pin.bottom >= bounds.top && pin.bottom <= bounds.bottom;
+    });
   })).toBe(true);
+  await expect.poll(isFocused).toBe(false);
+  await all.uncheck();
+  await expect.poll(isFocused).toBe(true);
   expect(await page.evaluate(() => [sessionStorage.getItem("getCurrentPosition"), sessionStorage.getItem("watchPosition")])).toEqual([null, null]);
   await page.getByRole("button", { name: "現在地を更新" }).click();
   expect(await page.evaluate(() => [sessionStorage.getItem("getCurrentPosition"), sessionStorage.getItem("watchPosition")])).toEqual(["1", null]);

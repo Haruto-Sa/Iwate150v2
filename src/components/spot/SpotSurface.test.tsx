@@ -15,7 +15,7 @@ vi.mock("@/components/map/LeafletMap", () => ({
   ),
 }));
 
-const spot: Spot = { id: 1, name: "盛岡城跡公園", description: "公園", city_id: 1, genre_id: 1, lat: 39.7036, lng: 141.1527 };
+const spot: Spot = { id: 1, name: "盛岡城跡公園", description: "公園", city_id: 1, genre_id: 1, lat: 39.699859, lng: 141.150687 };
 let location: { lat: number; lng: number } | null;
 
 beforeEach(() => {
@@ -38,6 +38,11 @@ describe("Mapのルート検索", () => {
     if (hasLocation) location = { lat: 39.7, lng: 141.14 };
     render(<SpotSurface spots={[spot]} focusSpotId={spot.id} />);
     const user = userEvent.setup();
+    expect(navigator.geolocation.getCurrentPosition).not.toHaveBeenCalled();
+    expect(navigator.geolocation.watchPosition).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "現在地を更新" }));
+    expect(navigator.geolocation.getCurrentPosition).toHaveBeenCalledOnce();
+    expect(navigator.geolocation.watchPosition).not.toHaveBeenCalled();
     const urls: string[] = [];
     for (const label of ["ルート検索", "マーカーのルート検索"]) {
       const trigger = screen.getByRole("button", { name: label });
@@ -47,7 +52,7 @@ describe("Mapのルート検索", () => {
       const link = within(dialog).getByRole("link", { name: "外部サイトを開く" });
       const url = new URL(link.getAttribute("href")!);
       expect(url.hostname).toBe("www.google.com");
-      expect(url.searchParams.get("destination")).toBe("39.7036,141.1527");
+      expect(url.searchParams.get("destination")).toBe("39.699859,141.150687");
       expect(url.searchParams.get("origin")).toBe(hasLocation ? "39.7,141.14" : null);
       urls.push(url.href);
       await user.click(within(dialog).getByRole("button", { name: "キャンセル" }));
@@ -68,6 +73,7 @@ describe("Mapのルート検索", () => {
   it("不正な出発地でもGoogle Mapsへ遷移せずエラーを表示する", async () => {
     location = { lat: 91, lng: 141 };
     render(<SpotSurface spots={[spot]} focusSpotId={spot.id} />);
+    await userEvent.click(screen.getByRole("button", { name: "現在地を更新" }));
     await userEvent.click(screen.getByRole("button", { name: "マーカーのルート検索" }));
     expect(screen.getByRole("alert")).toHaveTextContent("現在地の座標が不正");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

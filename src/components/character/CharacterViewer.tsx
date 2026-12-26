@@ -420,7 +420,7 @@ export const CharacterViewer = forwardRef<CharacterViewerHandle, Props>(function
 
   return (
     <div
-      className={`relative h-full min-h-[16rem] w-full overflow-hidden rounded-xl bg-[#f0f2ef] ${className}`}
+      className={`@container relative h-full min-h-[16rem] w-full overflow-hidden rounded-xl bg-[#f0f2ef] ${className}`}
     >
       <div ref={mountRef} className="h-full w-full" />
       {status === "loading" && (
@@ -470,7 +470,7 @@ export const CharacterViewer = forwardRef<CharacterViewerHandle, Props>(function
           <div
             className={`pointer-events-auto gap-1 bg-app-surface/85 text-app-ink shadow-lg shadow-emerald-200/50 backdrop-blur ${
               controlsPlacement === "bottom"
-                ? "grid grid-cols-4 rounded-2xl p-2"
+                ? "grid grid-cols-4 @max-[240px]:grid-cols-2 rounded-2xl p-2"
                 : "flex rounded-full px-2 py-1"
             }`}
           >

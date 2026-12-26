@@ -47,9 +47,9 @@ export function MoreMenu() {
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
         onClick={() => setOpenPath(pathname)}
-        className={`tap-feedback flex min-h-11 shrink-0 items-center gap-1 rounded-full px-3 text-xs font-medium text-app-ink-strong ring-1 ring-app-line/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${active ? "bg-app-surface-tint" : "bg-app-surface/70"}`}
+        className={`tap-feedback flex min-h-11 shrink-0 @max-[22rem]:w-11 @max-[22rem]:justify-center @max-[22rem]:px-0 items-center gap-1 rounded-full px-3 text-xs font-medium text-app-ink-strong ring-1 ring-app-line/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${active ? "bg-app-surface-tint" : "bg-app-surface/70"}`}
       >
-        <MoreHorizontal aria-hidden="true" className="h-5 w-5" />{messages.more}
+        <MoreHorizontal aria-hidden="true" className="h-5 w-5" /><span className="@max-[22rem]:sr-only">{messages.more}</span>
       </button>
       {open && (
         <MoreMenuDialog id={dialogId} onClose={() => setOpenPath(null)} restoreFocus={() => triggerRef.current?.focus()} />

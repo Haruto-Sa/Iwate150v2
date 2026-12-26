@@ -1,4 +1,5 @@
 import type { AnchorHTMLAttributes } from "react";
+import { renderToString } from "react-dom/server";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,16 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Headerのその他メニュー", () => {
+  it("Vercel の再生成時の /index でも / と同じヘッダーを出力する", () => {
+    mockPathname.mockReturnValue("/index");
+    const initial = renderToString(<Header />);
+    mockPathname.mockReturnValue("/");
+    expect(renderToString(<Header />)).toBe(initial);
+    render(<Header />);
+    expect(screen.getByRole("button", { name: "使い方" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "ホーム" })).toHaveAttribute("aria-current", "page");
+  });
+
   it("ヘッダー内から補助メニューを開きCharacterとFavoriteを表示しGuideを除外する", async () => {
     render(<Header />);
     expect(within(screen.getByRole("navigation", { name: "主要ページ" })).getAllByRole("link").map(link => link.textContent)).toEqual(["ホーム", "カメラ", "検索", "地図", "スタンプ"]);

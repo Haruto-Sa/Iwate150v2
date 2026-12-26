@@ -77,6 +77,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const appUser = await syncAppUserFromIdentity({ identityId: token.sub });
         token.role = appUser?.role ?? "user";
       }
+      // Auth.js は確認ごとに exp を再発行する。初回の署名済み期限を保持し、
+      // 旧Cookieも導入時点で残っていた有効期間を超えて延長しない。
+      if (token.exp !== undefined) {
+        const deadline = Math.min(token.sessionDeadline ?? token.exp, token.exp);
+        if (!Number.isSafeInteger(deadline) || deadline <= Math.floor(Date.now() / 1000)) return null;
+        token.sessionDeadline = deadline;
+      }
       return token;
     },
     /**
@@ -89,7 +96,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      */
     async session({ session, token }) {
       return {
-        expires: session.expires,
+        expires: token.sessionDeadline === undefined
+          ? session.expires
+          : new Date(token.sessionDeadline * 1000).toISOString(),
         user: {
           id: typeof token.sub === "string" ? token.sub : "",
           role: token.role === "admin" || token.role === "super_admin" ? token.role : "user",

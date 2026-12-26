@@ -39,7 +39,8 @@ describe("MobileNav", () => {
     });
   });
 
-  it("現在タブだけを強く強調しつつ5項目ナビを表示する", () => {
+  it.each(["/", "/index"])("%s ではホームだけを強調しつつ5項目ナビを表示する", (pathname) => {
+    mockUsePathname.mockReturnValue(pathname);
     render(<MobileNav />);
 
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/", "/camera", "/search", "/map", "/stamps"]);

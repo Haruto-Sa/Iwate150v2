@@ -52,3 +52,32 @@ for (const width of [320, 1440]) {
     });
   }
 }
+
+test("320pxで文字を200%にしても公開ヘッダーの操作とカレンダーの日付が重ならない", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+  const header = page.getByRole("banner");
+  const more = header.getByRole("button", { name: "その他", exact: true });
+  await expect(more).toBeVisible();
+  await expect(header.getByRole("link", { name: "VOJA IWATE" })).toBeVisible();
+  const bounds = await header.locator('a[href="/"]:visible,button:visible').evaluateAll(controls =>
+    controls.map(el => el.getBoundingClientRect()).map(r => [r.left, r.right]),
+  );
+  expect(bounds).toHaveLength(3);
+  for (const [i, [left, right]] of bounds.entries()) {
+    expect(left).toBeGreaterThanOrEqual(i ? bounds[i - 1][1] : 0);
+    expect(right).toBeLessThanOrEqual(320);
+  }
+  await more.click();
+  await expect(page.getByRole("dialog", { name: "その他", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const day = page.getByRole("button", { name: /月20日、イベント/ });
+  await expect(day).toBeVisible();
+  expect(await day.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.goto("/missing-page");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

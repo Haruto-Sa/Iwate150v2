@@ -1,5 +1,7 @@
 import type { MunicipalStamp, SavedSpot, StampCatalog } from "./types";
 import { mockStampCatalog } from "./mockData";
+import { isStampLocation } from "./stampProgress";
+import manifest from "../../data/municipalities/manifest.json";
 
 // ─────────────────────────────────────────────────────────────
 // 本人データはサーバーセッションを検証するAPI経由でのみ操作する。
@@ -166,10 +168,26 @@ export async function fetchStampCatalog(): Promise<StampCatalog> {
   }
 }
 
+/**
+ * 一覧の件数・取得日・地図に使える市町村記録かを確認する。
+ * @param item - 本人APIから受け取った記録
+ * @returns 対象自治体と日付が有効で、地点が未保存または有効な緯度経度ならtrue
+ * @example isMunicipalRecord(result.item);
+ */
+function isMunicipalRecord(item: MunicipalStamp | null | undefined): boolean {
+  if (!item || !manifest.municipalities.some(city => city.code === item.municipality_code)) return false;
+  const { collected_on: date, approximate_lat: lat, approximate_lng: lng } = item;
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))
+    || new Date(date).toISOString().slice(0, 10) !== date) return false;
+  if (lat === null || lng === null) return lat === null && lng === null;
+  return isStampLocation({ lat, lng });
+}
+
 /** @param identity - 開始時の本人ID @returns 本人の市町村記録 @example fetchMunicipalStamps(user.id); */
 export async function fetchMunicipalStamps(identity: string): Promise<MunicipalStamp[]> {
   const result = await requestPrivateData<{items: MunicipalStamp[]}>("municipal-stamps", identity);
-  if (!Array.isArray(result.items) || result.items.some(item => !item?.municipality_code)) {
+  if (!Array.isArray(result.items) || !result.items.every(isMunicipalRecord)
+    || new Set(result.items.map(item => item.municipality_code)).size !== result.items.length) {
     throw new Error("市町村の記録を確認できません。再試行してください。");
   }
   return result.items;
@@ -179,7 +197,7 @@ export async function collectMunicipalStamp(identity: string, fix: GeolocationPo
   const result = await requestPrivateData<{item: MunicipalStamp}>("municipal-stamps", identity, "POST", {
     lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: fix.coords.accuracy, timestamp: fix.timestamp, saveLocation,
   });
-  if (!result.item?.municipality_code) throw new Error("保存結果を確認できません。再試行してください。");
+  if (!isMunicipalRecord(result.item)) throw new Error("保存結果を確認できません。再試行してください。");
   return result.item;
 }
 /** @param identity - 本人ID @param municipalityCode - 削除する市町村 @returns 完了 @example deleteMunicipalStamp(id, "03201"); */

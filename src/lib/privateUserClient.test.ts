@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { addFavorite, fetchUserFavorites, mergeFavorites } from "./privateUserClient";
+import { addFavorite, collectMunicipalStamp, fetchMunicipalStamps, fetchUserFavorites, fetchUserStamps, mergeFavorites } from "./privateUserClient";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,4 +25,35 @@ it("保存確認済みIDだけを返し、空の同期は送信しない", async
   expect(fetchMock).not.toHaveBeenCalled();
   expect(await addFavorite("session-A", 3)).toBeNull();
   expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify({ spotId: 3 }) });
+});
+
+it.each([
+  { nextOffset: null },
+  { items: "invalid", nextOffset: null },
+  { items: [{ id: 1 }], nextOffset: null },
+  { items: [] },
+  { items: [], nextOffset: 100 },
+  { items: [], nextOffset: 0 },
+])("不正な2ページ目 %j を受けたら取得を打ち切り部分一覧を返さない", async page => {
+  for (const load of [fetchUserFavorites, fetchUserStamps]) {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ items: [{ spot_id: 1 }], nextOffset: 100 }))
+      .mockResolvedValueOnce(Response.json(page))
+      .mockResolvedValueOnce(Response.json({ items: [], nextOffset: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(load("session-A")).rejects.toThrow("一覧を確認できません");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  }
+});
+
+it.each([{}, { persistedSpotIds: [3, 5] }])("同期結果%jに確認済みIDがないか未送信のIDを含む場合は拒否する", async result => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(result)));
+  await expect(mergeFavorites("session-A", [3, 4])).rejects.toThrow("保存結果を確認できません");
+});
+
+it.each([{}, { items: [{ id: 1 }], item: { id: 1 } }])("市町村の一覧や保存結果、自治体コードが欠けた応答%jを成功にしない", async result => {
+  const fix = { coords: { latitude: 39.7, longitude: 141.1, accuracy: 10 }, timestamp: Date.now() } as GeolocationPosition;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json(result)));
+  await expect.soft(fetchMunicipalStamps("session-A")).rejects.toThrow();
+  await expect(collectMunicipalStamp("session-A", fix, false)).rejects.toThrow();
 });

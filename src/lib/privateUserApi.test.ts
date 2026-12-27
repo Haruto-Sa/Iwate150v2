@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ identity: "oauth:google:A" as string | null, unavailable: false, failure: false }));
+const state = vi.hoisted(() => ({ identity: "oauth:google:A" as string | null, unavailable: false, failure: false, nullRows: false }));
 vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: state.identity } } : null }));
 const records: Record<string, Record<string, unknown>[]> = {
   users: [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }],
@@ -15,13 +15,18 @@ const records: Record<string, Record<string, unknown>[]> = {
 function query(table: string) {
   const filters: Array<(row: Record<string, unknown>) => boolean> = [];
   let deletion = false;
+  let fields: string[] = [];
+  /** @param row - DB行 @returns selectで指定された列のみ @example project({ spot_id: 1 }); */
+  function project(row: Record<string, unknown>) {
+    return Object.fromEntries(fields.map(key => [key, row[key]]));
+  }
   const builder = {
-    select: () => builder,
+    select: (columns: string) => { fields = columns.split(","); return builder; },
     eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return builder; },
     in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return builder; },
     order: () => builder,
     limit: () => builder,
-    range: async (start: number, end: number) => ({ data: records[table].filter((row) => filters.every((filter) => filter(row))).slice(start, end + 1), error: state.failure ? {} : null }),
+    range: async (start: number, end: number) => ({ data: state.nullRows ? null : records[table].filter((row) => filters.every((filter) => filter(row))).slice(start, end + 1).map(project), error: state.failure ? {} : null }),
     maybeSingle: async () => ({ data: records[table].find((row) => filters.every((filter) => filter(row))) ?? null, error: state.failure ? {} : null }),
     delete: () => { deletion = true; return builder; },
     upsert: async (rows: Record<string, unknown>[]) => {
@@ -42,7 +47,7 @@ function query(table: string) {
           }
         }
       }
-      return Promise.resolve(resolve({ data: matching, error: state.failure ? {} : null }));
+      return Promise.resolve(resolve({ data: state.nullRows ? null : matching.map(project), error: state.failure ? {} : null }));
     },
   };
   return builder;
@@ -50,7 +55,7 @@ function query(table: string) {
 vi.mock("@/lib/authServer", () => ({ getServerAdminClient: () => state.unavailable ? null : { from: query } }));
 import { GET, PUT, POST, DELETE } from "@/app/api/me/favorites/route";
 import { GET as getStamps, POST as postStamp } from "@/app/api/me/stamps/route";
-import { GET as getMunicipalStamps } from "@/app/api/me/municipal-stamps/route";
+import { GET as getMunicipalStamps, POST as postMunicipalStamp, DELETE as deleteMunicipalStamp } from "@/app/api/me/municipal-stamps/route";
 import { DELETE as deleteOwnData } from "@/app/api/me/route";
 
 /** @param method - HTTP method @param body - 本文 @param origin - 送信元 @returns request @example request("PUT", {spotId: 3}); */
@@ -63,7 +68,7 @@ function request(method = "GET", body?: unknown, origin = "https://app.test"): R
 beforeEach(() => {
   vi.stubEnv("AUTH_URL", undefined);
   vi.stubEnv("NEXTAUTH_URL", undefined);
-  state.identity = "oauth:google:A"; state.unavailable = false; state.failure = false;
+  state.identity = "oauth:google:A"; state.unavailable = false; state.failure = false; state.nullRows = false;
   records.users = [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }];
   records.favorites = [{ id: 1, user_id: 1, spot_id: 10 }, { id: 2, user_id: 2, spot_id: 20 }];
   records.stamps = [{ id: 1, user_id: 2, spot_id: 20 }];
@@ -165,6 +170,56 @@ describe("本人の保存データを全削除", () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("本人API", () => {
+  const operations = [
+    [GET, "GET", undefined],
+    [PUT, "PUT", { spotId: 30 }],
+    [POST, "POST", { spotIds: [30] }],
+    [DELETE, "DELETE", { spotId: 10 }],
+    [getStamps, "GET", undefined],
+    [postStamp, "POST", { spotId: 30 }],
+    [getMunicipalStamps, "GET", undefined],
+    [postMunicipalStamp, "POST", { lat: 39.7, lng: 141.1, accuracy: 10, timestamp: Date.now(), saveLocation: false }],
+    [deleteMunicipalStamp, "DELETE", { municipalityCode: "03201" }],
+    [deleteOwnData, "DELETE", { confirmation: "delete" }],
+  ] as const;
+
+  it.each([null, ""])("利用者ヘッダーが%jなら本人の全操作を拒否する", async value => {
+    const before = structuredClone(records);
+    for (const [handler, method, body] of operations) {
+      const req = request(method, body);
+      if (value === null) req.headers.delete("x-session-user");
+      else req.headers.set("x-session-user", value);
+      expect.soft((await handler(req)).status, method).toBe(409);
+    }
+    expect(records).toEqual(before);
+  });
+
+  it("お気に入りとスタンプの保存・一覧でspot_id以外の列を返さない", async () => {
+    records.favorites[0].created_at = "2026-10-16";
+    records.stamps.push({ id: 2, user_id: 1, spot_id: 10, created_at: "2026-10-16" });
+    for (const [handler, method, body] of [
+      [PUT, "PUT", { spotId: 10 }],
+      [POST, "POST", { spotIds: [10] }],
+      [postStamp, "POST", { spotId: 10 }],
+      [GET, "GET"],
+      [getStamps, "GET"],
+    ] as const) {
+      const response = await handler(request(method, body));
+      expect(response.status).toBe(200);
+      expect.soft((await response.json()).items).toEqual([{ spot_id: 10 }]);
+    }
+  });
+
+  it("DBエラーなしでも一覧・保存確認のdataがnullなら503にする", async () => {
+    state.nullRows = true;
+    for (const [handler, method, body] of operations) {
+      if (method === "DELETE" || handler === postMunicipalStamp) continue;
+      const response = await handler(request(method, body));
+      expect.soft(response.status, method).toBe(503);
+      expect.soft(await response.json()).not.toHaveProperty("items");
+    }
+  });
+
   it("NEXTAUTH_URLだけでも設定済みoriginからの更新を受理する", async () => {
     vi.stubEnv("NEXTAUTH_URL", "https://trusted.test/api/auth");
     expect((await PUT(request("PUT", { spotId: 30 }, "https://trusted.test"))).status).toBe(200);

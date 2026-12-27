@@ -1,4 +1,4 @@
-import type { City, Spot, Stamp } from "./types";
+import type { City, SavedSpot, Spot } from "./types";
 
 export const STAMP_RADIUS_METERS = 200;
 
@@ -28,7 +28,7 @@ export function isStampLocation(point: { lat: number; lng: number }): boolean {
 export function buildStampProgress(
   spots: Spot[],
   cities: City[],
-  stamps: Stamp[],
+  stamps: SavedSpot[],
 ) {
   const targets = [
     ...new Map(

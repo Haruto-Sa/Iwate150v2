@@ -29,8 +29,8 @@ export async function handleMunicipalStamps(request: Request) {
     if (ownerError || !owner || !Number.isSafeInteger(owner.id) || owner.id <= 0) throw new ApiError(503, "本人情報を確認できません。");
     if (request.method === "GET") {
       const { data, error } = await client.from("municipal_stamps").select(fields).eq("user_id", owner.id).order("municipality_code").limit(33);
-      if (error) throw new ApiError(503, "市町村の記録を取得できません。再試行してください。");
-      return privateJson({ items: data ?? [] });
+      if (error || !Array.isArray(data)) throw new ApiError(503, "市町村の記録を取得できません。再試行してください。");
+      return privateJson({ items: data });
     }
     if (request.method === "DELETE") {
       const body = await readLimitedJson(request, ["municipalityCode"]);

@@ -32,16 +32,23 @@ function MunicipalCollection({ identity }: { identity: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const active = useRef(true);
   const pending = useRef(false);
+  const readVersion = useRef(0);
   useEffect(() => {
     active.current = true;
-    fetchMunicipalStamps(identity).then(data => { if (active.current) setItems(data); })
-      .catch(() => { if (active.current) setError("市町村の記録を確認できません。"); });
-    return () => { active.current = false; };
+    const version = ++readVersion.current;
+    fetchMunicipalStamps(identity).then(data => {
+      if (version === readVersion.current) setItems(data);
+    }).catch(() => {
+      if (version === readVersion.current) setError("市町村の記録を確認できません。");
+    });
+    return () => { active.current = false; readVersion.current++; };
   }, [identity]);
 
   /** @returns 一覧再取得の完了 @example await reload(); */
   async function reload() {
     if (pending.current) return;
+    // 初回の応答が遅れて届いても、再取得後の押印や削除を上書きさせない。
+    readVersion.current++;
     pending.current = true; setBusy(true); setError(null); setItems(null); setSelected(null);
     try { const data = await fetchMunicipalStamps(identity); if (active.current) setItems(data); }
     catch { if (active.current) setError("市町村の記録を確認できません。"); }
@@ -77,7 +84,7 @@ function MunicipalCollection({ identity }: { identity: string }) {
     <div className="space-y-4">
       {error && <p role="alert" className="text-app-danger">{error}</p>}
       {!items && !error && <p role="status">市町村の記録を確認しています。</p>}
-      <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={saveLocation} disabled={busy} onChange={event => setSaveLocation(event.target.checked)} />今回の取得地点付近も残す（本人のみ）</label>
+      <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 shrink-0" checked={saveLocation} disabled={busy} onChange={event => setSaveLocation(event.target.checked)} />今回の取得地点付近も残す（本人のみ）</label>
       <p className="text-sm">地点は約100m単位に丸めます。地図を開くと、付近の地図画像を外部の地図サービスから取得します。</p>
       <div className="flex flex-wrap gap-3">
         <Button disabled={busy || items === null} onClick={() => void collect()}>{busy ? "確認中…" : "現在地の市町村スタンプを押す"}</Button>

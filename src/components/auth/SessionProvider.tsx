@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   SessionProvider as NextAuthSessionProvider,
   signIn as nextAuthSignIn,
@@ -84,8 +84,21 @@ function useSessionLifetime(expires: string | undefined) {
 function AuthSessionBridge({ children }: { children: ReactNode }) {
   const { data, status: sessionStatus, update } = useSession();
   const valid = useSessionLifetime(data?.expires);
+  // Auth.js はタブ復帰後の再照会中も直前のセッションを返す。
+  // 新しい応答が届くまで、前の利用者の記録や地点を画面に戻さない。
+  const [stale, setStale] = useState<typeof data>(null);
+  if (stale && stale !== data) setStale(null);
+  useEffect(() => {
+    if (!data) return;
+    /** 復帰時に再確認前の応答を無効にする。@returns なし @example onVisibility(); */
+    function onVisibility() {
+      if (document.visibilityState === "visible") setStale(data);
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [data]);
   const status: AuthStatus = sessionStatus === "authenticated" && (!valid || !data?.user?.id)
-    ? "unauthenticated" : sessionStatus;
+    ? "unauthenticated" : stale && stale === data ? "loading" : sessionStatus;
 
   // data.user の各フィールドを個別に依存にすることで、
   // セッション内容が変わらない限り新しいオブジェクト参照を作らない

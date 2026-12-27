@@ -211,21 +211,21 @@ export function SpotSurface({ spots, isSample = false, focusSpotId = null }: Pro
         {hasSpots ? (
           <>
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <label className="flex items-center gap-2 text-sm text-app-ink/85">
+              <label className="flex min-h-11 items-center gap-2 text-sm text-app-ink/85">
                 <input
                   type="checkbox"
                   checked={showAllSpots}
                   onChange={(event) => setShowAllSpots(event.target.checked)}
-                  className="accent-emerald-500"
+                  className="size-5 shrink-0 accent-emerald-700"
                 />
                 すべての観光地を表示する
               </label>
-              <label className="flex items-center gap-2 text-sm text-app-ink/80">
+              <label className="flex min-h-11 items-center gap-2 text-sm text-app-ink/80">
                 <input
                   type="checkbox"
                   checked={autoUpdate}
                   onChange={(event) => setAutoUpdate(event.target.checked)}
-                  className="accent-emerald-500"
+                  className="size-5 shrink-0 accent-emerald-700"
                 />
                 地図表示中は位置情報を自動更新
               </label>

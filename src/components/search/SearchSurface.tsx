@@ -288,18 +288,18 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
     <div className="space-y-6">
       <div className="flex justify-end"><PageShortcut target="favorites" /></div>
       <fieldset disabled={!interactive} className="min-w-0 space-y-6">
-      <div className="flex items-center gap-3 rounded-2xl border border-app-line/15 bg-app-surface px-4 py-3 shadow-sm">
-        <Search className="h-5 w-5 text-app-accent-ink" strokeWidth={1.8} />
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-app-line/15 bg-app-surface px-4 py-3 shadow-sm">
+        <Search className="h-5 w-5 shrink-0 text-app-accent-ink" strokeWidth={1.8} />
         <input
           aria-label="スポット・イベントのキーワード"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           placeholder="スポット名、キーワードで検索..."
-          className="w-full bg-transparent text-sm text-app-ink-strong placeholder:text-app-ink-muted"
+          className="min-h-11 min-w-0 flex-[1_0_3.5rem] bg-transparent text-sm text-app-ink-strong placeholder:text-app-ink-muted"
         />
         <Button
           variant="ghost"
-          className="shrink-0 border border-app-line/10 bg-app-surface-soft text-app-ink hover:bg-app-surface-tint"
+          className="ml-auto shrink-0 border border-app-line/10 bg-app-surface-soft text-app-ink hover:bg-app-surface-tint"
           onClick={() => setKeyword("")}
         >
           クリア
@@ -307,12 +307,12 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
       </div>
 
       <div className="grid gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-2 sm:grid-cols-2">
-        <label className="flex items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
+        <label className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
           市区町村
           <select
             value={selectedCityId}
             onChange={(event) => setSelectedCityId(event.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink"
+            className="min-w-0 flex-[1_1_6rem] rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink"
           >
             <option value="all">すべて</option>
             {cities.map((city) => (
@@ -322,13 +322,13 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
+        <label className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
           ジャンル
           <select
             value={selectedGenreId}
             onChange={(event) => setSelectedGenreId(event.target.value)}
             disabled={tab !== "spot"}
-            className="min-w-0 flex-1 rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink disabled:opacity-50"
+            className="min-w-0 flex-[1_1_6rem] rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink disabled:opacity-50"
           >
             <option value="all">すべて</option>
             {genres.map((genre) => (
@@ -340,7 +340,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
         </label>
       </div>
 
-      <div className="flex gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-1.5">
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-1.5">
         {[
           { key: "spot", label: "スポット", icon: LocateFixed },
           { key: "event", label: "イベント", icon: Navigation },
@@ -354,7 +354,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               setTab(item.key as SearchTab);
               if (item.key === "event") setSelectedGenreId("all");
             }}
-            className="flex-1 justify-center gap-2"
+            className="flex-[1_1_7rem] justify-center gap-2"
           >
             <item.icon className="h-4 w-4" />
             {item.label}

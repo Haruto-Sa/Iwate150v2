@@ -25,7 +25,7 @@ function getStorageMode(): StorageMode {
 }
 
 /**
- * キャッシュキーを生成する。
+ * 接続先・バケット変更後に旧署名を再利用しないよう、配信元をキーに含める。
  *
  * @param objectPath - Storage object key
  * @param type - asset type
@@ -34,7 +34,7 @@ function getStorageMode(): StorageMode {
  * buildCacheKey("images/spots/a.jpg", "image");
  */
 function buildCacheKey(objectPath: string, type: AssetType): string {
-  return `${type}:${objectPath}`;
+  return JSON.stringify([process.env.NEXT_PUBLIC_SUPABASE_URL, getStorageBucket(), type, objectPath]);
 }
 
 /**

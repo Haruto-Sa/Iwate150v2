@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { getPublicUrl, toStorageObjectPath, getStorageBucket, getSignedTtlSeconds } from "./storage";
+import { getPublicUrl, getSignableObjectPath, getStorageBucket, getSignedTtlSeconds, resolveStorageSignature } from "./storage";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const BUCKET_NAME = getStorageBucket();
@@ -57,7 +57,7 @@ export async function resolveServerStorageUrl(
   const publicUrl = getPublicUrl(path, type);
   if (!path || !SIGNED_MODE || publicUrl?.startsWith("/")) return publicUrl;
 
-  const objectPath = toStorageObjectPath(path);
+  const objectPath = getSignableObjectPath(path);
   if (!objectPath) return publicUrl;
 
   const cacheKey = `${type}:${objectPath}`;
@@ -71,11 +71,11 @@ export async function resolveServerStorageUrl(
 
   const expiresIn = SIGNED_TTL_SECONDS;
 
-  const { data, error } = await client.storage.from(BUCKET_NAME).createSignedUrl(objectPath, expiresIn);
-  if (error || !data?.signedUrl) return publicUrl;
+  const signedUrl = await resolveStorageSignature(() => client.storage.from(BUCKET_NAME).createSignedUrl(objectPath, expiresIn));
+  if (!signedUrl) return publicUrl;
 
   const entry = {
-    url: data.signedUrl,
+    url: signedUrl,
     expiresAt: Date.now() + expiresIn * 1000,
   };
   serverSignedUrlCache.set(cacheKey, entry);

@@ -67,8 +67,20 @@ test("市町村の取得・地点の同意・再読込・地図・削除", async
   await expect(map).toHaveCount(0);
   await expect(showMap).toBeFocused();
   await expect(showMap).toBeInViewport();
+  const remove = section.getByRole("button", { name: "一戸町のスタンプを削除" });
+  for (const json of [{}, { success: "true" }]) {
+    await page.route("**/api/me/municipal-stamps", route => {
+      expect(route.request().method()).toBe("DELETE");
+      return route.fulfill({ json });
+    }, { times: 1 });
+    page.once("dialog", dialog => dialog.accept());
+    await remove.click();
+    await expect(section.getByRole("alert")).toContainText("削除結果を確認できません");
+    await expect(section.getByText("1 / 33市町村", { exact: true })).toBeVisible();
+    await expect(showMap).toBeVisible();
+  }
   page.once("dialog", dialog => dialog.accept());
-  await section.getByRole("button", { name: "一戸町のスタンプを削除" }).click();
+  await remove.click();
   await expect(section.getByText("0 / 33市町村", { exact: true })).toBeVisible();
   await section.getByRole("button", { name: "現在地の市町村スタンプを押す", exact: true }).click();
   await expect(section.getByText("1 / 33市町村", { exact: true })).toBeVisible();

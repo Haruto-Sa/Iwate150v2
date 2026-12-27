@@ -113,3 +113,73 @@ describe("同梱画像の障害時表示", () => {
     expect(signing.sign).not.toHaveBeenCalled();
   });
 });
+
+describe("サーバーの署名対象と障害時の分離", () => {
+  const env = {
+    NEXT_PUBLIC_SUPABASE_URL: "https://storage.example",
+    NEXT_PUBLIC_SUPABASE_STORAGE_MODE: "signed",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-only",
+  };
+  const root = "https://storage.example/storage/v1/object/public/iwate150data/";
+  beforeEach(() => { vi.stubGlobal("window", undefined); });
+
+  it.each([
+    "https://foreign.example/storage/v1/object/public/iwate150data/images/a.jpg",
+    "https://storage.example:8443/storage/v1/object/public/iwate150data/images/a.jpg",
+    "https://storage.example/storage/v1/object/public/other/images/a.jpg",
+    "https://storage.example/storage/v1/object/public/iwate150data/documents/a.jpg",
+    "https://fixture@storage.example/storage/v1/object/public/iwate150data/images/a.jpg",
+    "https://fixture:dummy@storage.example/storage/v1/object/public/iwate150data/images/a.jpg",
+    `https://storage.example/preview?url=${root}images/a.jpg`,
+  ])("署名対象外のURLはそのまま返す (%s)", async url => {
+    const storage = await loadStorage(env);
+    expect(await storage.resolveServerStorageUrl(url, "image")).toBe(url);
+    expect(signing.from).not.toHaveBeenCalled();
+    await storage.resolveServerStorageUrl("images/a.jpg", "image");
+    expect(await storage.resolveServerStorageUrl(url, "image")).toBe(url);
+    expect(signing.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["images/./a.jpg", "/images/../a.jpg", "models/%2e%2e/a.obj"])("相対パスのドット区間を署名しない (%s)", async path => {
+    const storage = await loadStorage(env);
+    expect(await storage.resolveServerStorageUrl(path)).toBe(storage.getPublicUrl(path));
+    expect(signing.from).not.toHaveBeenCalled();
+  });
+
+  it("モデルの相対パスと公開URLを同じキーで署名する", async () => {
+    const storage = await loadStorage(env);
+    const url = "https://storage.example/storage/v1/object/public/iwate150data/models/a.obj?v=2#preview";
+    expect(await storage.resolveServerStorageUrl(url, "model")).toBe("https://signed.example/asset");
+    expect(await storage.resolveServerStorageUrl("/models/a.obj", "model")).toBe("https://signed.example/asset");
+    expect(signing.sign).toHaveBeenCalledExactlyOnceWith("models/a.obj", 21600);
+  });
+
+  it("同一origin・同一バケットの公開URLは検索条件とフラグメントを除いて署名する", async () => {
+    const storage = await loadStorage(env);
+    expect(await storage.resolveServerStorageUrl(`${root}images/a.jpg?v=2#preview`, "image")).toBe("https://signed.example/asset");
+    expect(signing.sign).toHaveBeenCalledExactlyOnceWith("images/a.jpg", 21600);
+  });
+
+  it.each(["例外", "応答なし"])("署名の%sで当該画像だけ公開URLを返し、他の画像を維持する", async failure => {
+    vi.useFakeTimers();
+    const storage = await loadStorage(env);
+    if (failure === "例外") signing.sign.mockRejectedValueOnce(new Error("unavailable"));
+    else signing.sign.mockReturnValueOnce(new Promise(() => {}));
+    const local = "images/genres/History.jpg";
+    const resolved = vi.fn();
+    const rejected = vi.fn();
+    const batch = storage.resolveServerStorageUrls([local, "images/a.jpg", "images/b.jpg"], "image").then(resolved, rejected);
+    if (failure === "応答なし") {
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(resolved).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    } else await batch;
+    expect(rejected).not.toHaveBeenCalled();
+    expect(resolved).toHaveBeenCalledExactlyOnceWith(new Map([
+      [local, `/${local}`],
+      ["images/a.jpg", `${root}images/a.jpg`],
+      ["images/b.jpg", "https://signed.example/asset"],
+    ]));
+    expect(signing.sign).toHaveBeenCalledTimes(2);
+  });
+});

@@ -44,38 +44,48 @@ test("カメラ映像を撮影して編集・PNG保存へ進める", async ({ pa
   expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto")?.startsWith("data:image/png;base64,"))).toBe(true);
 });
 
-test("写真の一時保存が容量超過なら前回の写真とメタデータを保持し、再撮影できる", async ({ page }) => {
-  await page.goto("/camera");
-  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
-  await expect(shutter).toBeEnabled({ timeout: 15000 });
-  const previous = {
-    capturedPhoto: "data:image/png;base64,YQ==",
-    capturedModels: '["sobacchi"]',
-    capturedDetection: '{"x":0.2,"y":0.3,"width":0.1,"height":0.2}',
-  };
-  await page.evaluate((snapshot) => {
-    for (const [key, value] of Object.entries(snapshot)) sessionStorage.setItem(key, value);
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (this === sessionStorage && key === "capturedPhoto") {
-        Storage.prototype.setItem = original;
-        throw new DOMException("No space left", "QuotaExceededError");
-      }
-      return original.call(this, key, value);
+for (const failure of ["容量超過", "PNG生成失敗"]) {
+  test(`写真の一時保存が${failure}なら前回の写真とメタデータを保持し、再撮影できる`, async ({ page }) => {
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeEnabled({ timeout: 15000 });
+    const previous = {
+      capturedPhoto: "data:image/png;base64,YQ==",
+      capturedModels: '["sobacchi"]',
+      capturedDetection: '{"x":0.2,"y":0.3,"width":0.1,"height":0.2}',
     };
-  }, previous);
-  await shutter.click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("一時保存できませんでした");
-  await expect(page).toHaveURL(/\/camera$/);
-  expect(await page.evaluate((keys) => Object.fromEntries(
-    keys.map((key) => [key, sessionStorage.getItem(key)]),
-  ), Object.keys(previous))).toEqual(previous);
-  await shutter.click();
-  await expect(page).toHaveURL(/\/camera\/edit$/);
-  expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto"))).not.toBe(previous.capturedPhoto);
-  expect(await page.evaluate(() => sessionStorage.getItem("capturedDetection"))).toBeNull();
-  expect(await page.evaluate(() => sessionStorage.getItem("capturedModels"))).toBe("[]");
-});
+    await page.evaluate(({ snapshot, failure }) => {
+      for (const [key, value] of Object.entries(snapshot)) sessionStorage.setItem(key, value);
+      if (failure === "PNG生成失敗") {
+        const encode = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = function () {
+          HTMLCanvasElement.prototype.toDataURL = encode;
+          return "data:,";
+        };
+        return;
+      }
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === sessionStorage && key === "capturedPhoto") {
+          Storage.prototype.setItem = original;
+          throw new DOMException("No space left", "QuotaExceededError");
+        }
+        return original.call(this, key, value);
+      };
+    }, { snapshot: previous, failure });
+    await shutter.click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("一時保存できませんでした");
+    await expect(page).toHaveURL(/\/camera$/);
+    expect(await page.evaluate((keys) => Object.fromEntries(
+      keys.map((key) => [key, sessionStorage.getItem(key)]),
+    ), Object.keys(previous))).toEqual(previous);
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto"))).not.toBe(previous.capturedPhoto);
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedDetection"))).toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedModels"))).toBe("[]");
+  });
+}
 
 test("縦から横に回転しても3D描画領域はカメラ映像に一致する", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

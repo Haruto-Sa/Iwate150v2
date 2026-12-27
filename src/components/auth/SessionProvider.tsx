@@ -86,7 +86,9 @@ function AuthSessionBridge({ children }: { children: ReactNode }) {
   const valid = useSessionLifetime(data?.expires);
   const checking = useRef(false);
   const repeat = useRef(false);
-  const [verification, setVerification] = useState<"loading" | "unauthenticated" | null>(null);
+  const [verification, setVerification] = useState<"loading" | typeof data>(null);
+  // 別タブから同期された新しいセッションに、前回の失敗を持ち越さない。
+  if (verification && verification !== "loading" && verification !== data) setVerification(null);
   useEffect(() => {
     if (!data) return;
     const deadline = Date.parse(data.expires);
@@ -97,16 +99,18 @@ function AuthSessionBridge({ children }: { children: ReactNode }) {
       if (sessionStatus !== "authenticated" || !(deadline > Date.now())) return;
       checking.current = true;
       setVerification("loading");
+      let lastSession = data;
       try {
         let confirmed;
         do {
           repeat.current = false;
           confirmed = await update();
+          if (confirmed) lastSession = confirmed;
         } while (repeat.current);
-        // Auth.jsのupdateは未認証応答でも古いdataを保持する。
-        setVerification(confirmed?.user?.id ? null : "unauthenticated");
+        // Auth.jsのupdateが未認証応答の後も保持する、直前のdataだけを無効にする。
+        setVerification(confirmed?.user?.id ? null : lastSession);
       } catch {
-        setVerification("unauthenticated");
+        setVerification(lastSession);
       } finally {
         checking.current = false;
       }
@@ -114,8 +118,8 @@ function AuthSessionBridge({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [data, sessionStatus, update]);
-  const status: AuthStatus = sessionStatus === "authenticated" && (!valid || !data?.user?.id)
-    ? "unauthenticated" : verification ?? sessionStatus;
+  const status: AuthStatus = sessionStatus === "authenticated" && (!valid || !data?.user?.id || verification === data)
+    ? "unauthenticated" : verification === "loading" ? "loading" : sessionStatus;
 
   // data.user の各フィールドを個別に依存にすることで、
   // セッション内容が変わらない限り新しいオブジェクト参照を作らない

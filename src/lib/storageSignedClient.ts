@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
-import { getBundledImageUrl, getPublicUrl, getSignedTtlSeconds, getStorageBucket, toStorageObjectPath } from "@/lib/storage";
+import { getBundledImageUrl, getPublicUrl, getSignedTtlSeconds, getStorageBucket, getSignableObjectPath, resolveStorageSignature } from "@/lib/storage";
 
 type AssetType = "image" | "model" | "generic";
 type StorageMode = "public" | "signed";
@@ -10,8 +10,6 @@ type SignedCacheEntry = { url: string; expiresAt: number };
 
 const CACHE_KEY = "iwate150_signed_url_cache_v1";
 const CACHE_REFRESH_MARGIN_MS = 5 * 60 * 1000;
-/** createSignedUrl API 呼び出しのタイムアウト（ミリ秒） */
-const SIGNED_URL_REQUEST_TIMEOUT_MS = 20_000;
 const memoryCache = new Map<string, SignedCacheEntry>();
 
 /**
@@ -117,7 +115,7 @@ export async function resolveClientSignedStorageUrl(
     return null;
   }
 
-  const objectPath = toStorageObjectPath(path);
+  const objectPath = getSignableObjectPath(path);
   if (!objectPath) return null;
 
   restoreCacheFromLocalStorage();
@@ -132,34 +130,11 @@ export async function resolveClientSignedStorageUrl(
 
   const expiresIn = getSignedTtlSeconds();
 
-  // createSignedUrl がハングする場合に備えてタイムアウトを設定
-  try {
-    const result = await Promise.race([
-      supabase.storage.from(getStorageBucket()).createSignedUrl(objectPath, expiresIn),
-      new Promise<{ data: null; error: Error }>((resolve) =>
-        setTimeout(() => {
-          console.warn(`[storageSignedClient] createSignedUrl timeout: ${objectPath}`);
-          resolve({ data: null, error: new Error("signed url timeout") });
-        }, SIGNED_URL_REQUEST_TIMEOUT_MS),
-      ),
-    ]);
-
-    const { data, error } = result;
-    if (error || !data?.signedUrl) {
-      return null;
-    }
-
-    const entry: SignedCacheEntry = {
-      url: data.signedUrl,
-      expiresAt: Date.now() + expiresIn * 1000,
-    };
-    memoryCache.set(cacheKey, entry);
-    persistCacheToLocalStorage();
-    return entry.url;
-  } catch (err) {
-    console.warn(`[storageSignedClient] createSignedUrl error: ${objectPath}`, err);
-    return null;
-  }
+  const signedUrl = await resolveStorageSignature(() => supabase.storage.from(getStorageBucket()).createSignedUrl(objectPath, expiresIn));
+  if (!signedUrl) return null;
+  memoryCache.set(cacheKey, { url: signedUrl, expiresAt: Date.now() + expiresIn * 1000 });
+  persistCacheToLocalStorage();
+  return signedUrl;
 }
 
 /**

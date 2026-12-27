@@ -52,3 +52,19 @@ it("ブラウザーの新しい署名要求では呼び出し時の設定を読�
   expect(signing.from).toHaveBeenLastCalledWith("changed");
   expect(signing.sign).toHaveBeenLastCalledWith("images/b.jpg", 7200);
 });
+
+it("signedモードでも同梱の日本語画像は原名・hex・自Storageの公開/署名URLから署名APIなしで表示する", async () => {
+  const { resolveClientStorageUrls } = await import("./storageSignedClient");
+  const name = "かっこうだんご.jpg";
+  const hex = "images/spots/ue3818be381a3e38193e38186e381a0e38293e381942e6a7067";
+  const paths = [
+    `images/spots/${name}`,
+    hex,
+    `https://storage.example/storage/v1/object/public/browser-bucket/${hex}`,
+    `https://storage.example/storage/v1/object/sign/browser-bucket/${hex}?token=test`,
+  ];
+  const urls = await resolveClientStorageUrls(paths, "image");
+  for (const path of paths) expect(urls.get(path)).toBe(`/images/spots/${encodeURIComponent(name)}`);
+  expect(signing.from).not.toHaveBeenCalled();
+  expect(signing.sign).not.toHaveBeenCalled();
+});

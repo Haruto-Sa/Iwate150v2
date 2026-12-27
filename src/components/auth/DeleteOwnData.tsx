@@ -42,7 +42,7 @@ function DeleteDataForm({ identity, signOut }: { identity: string; signOut: () =
    */
   async function removeData(): Promise<void> {
     if (pending.current) return;
-    if (!deleted && !window.confirm("スタンプ・お気に入り・このアプリの登録情報を削除します。元に戻せません。\n端末に残る以前のお気に入りは削除されません。\n管理権限がある場合、その権限も失われます。")) return;
+    if (!deleted && !window.confirm("スタンプと保存した取得地点、お気に入り、このアプリの登録情報を削除します。元に戻せません。\n端末に残る以前のお気に入りは削除されません。\n管理権限がある場合、その権限も失われます。")) return;
     pending.current = true;
     setBusy(true);
     setError(null);
@@ -77,7 +77,7 @@ function DeleteDataForm({ identity, signOut }: { identity: string; signOut: () =
   return (
     <section className="space-y-4 rounded-2xl border border-app-danger/30 p-5">
       <h2 className="font-display text-xl">保存データを削除</h2>
-      <p className="text-sm">スタンプ・お気に入りを削除すると元に戻せません。</p>
+      <p className="text-sm">スタンプと保存した取得地点、お気に入りを削除すると元に戻せません。</p>
       {error && <p role="alert" className="text-sm text-app-danger">{error}</p>}
       <Button variant="outline" disabled={busy} onClick={() => { void removeData(); }}>
         {busy ? "処理中…" : deleted ? "ログアウトを再試行" : "削除してログアウト"}

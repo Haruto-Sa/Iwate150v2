@@ -13,7 +13,7 @@ type Options = {
 };
 
 /**
- * 写真上の装飾の移動・拡大縮小とpointerup時の終了を管理する。
+ * 写真上の装飾の移動・拡大縮小と操作終了・中断時の解除を管理する。
  * @param options - 表示領域、装飾、操作モードと画面側の更新関数
  * @returns 対象選択とポインター移動のハンドラー
  * @example const drag = useOverlayDrag({ stageRef, stickers, texts, editMode, setStickers, setTexts, setActiveItemId, setActiveItemType });
@@ -109,7 +109,13 @@ export function useOverlayDrag(options: Options) {
 
   useEffect(() => {
     window.addEventListener("pointerup", stopDrag);
-    return () => window.removeEventListener("pointerup", stopDrag);
+    window.addEventListener("pointercancel", stopDrag);
+    window.addEventListener("blur", stopDrag);
+    return () => {
+      window.removeEventListener("pointerup", stopDrag);
+      window.removeEventListener("pointercancel", stopDrag);
+      window.removeEventListener("blur", stopDrag);
+    };
   }, [stopDrag]);
 
   return { handlePointerDown, handlePointerMove };

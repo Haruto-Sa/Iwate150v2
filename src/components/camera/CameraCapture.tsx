@@ -738,6 +738,8 @@ export function CameraCapture() {
 
     try {
       const dataUrl = canvas.toDataURL("image/png");
+      // Canvasが出力不能な場合、例外を投げずに "data:," が返ることがある。
+      if (!/^data:image\/png;base64,./.test(dataUrl)) throw new Error("PNG encoding failed");
       // PNGは最後に置換する。容量不足なら既存の写真に対応する情報に戻す。
       const previousModels = sessionStorage.getItem(CAPTURED_MODELS_KEY);
       const previousDetection = sessionStorage.getItem(CAPTURED_DETECTION_KEY);

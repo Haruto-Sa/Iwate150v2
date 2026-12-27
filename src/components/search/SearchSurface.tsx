@@ -209,7 +209,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
    */
   const getEventImagePathValue = useCallback(
     (event: HomeEvent): string | null => {
-      if (event.officialUrl) return null;
+      if (event.officialUrl || event.sample) return null;
       if (event.city_id) {
         const city = cityById.get(event.city_id);
         return city?.image_thumb_path ?? city?.image_path ?? null;

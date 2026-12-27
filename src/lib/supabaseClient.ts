@@ -386,12 +386,19 @@ export async function searchEvents(params: EventSearchParams): Promise<PagedResu
   const keyword = normalizeKeyword(params.keyword).toLowerCase();
   const [catalog, cities] = await Promise.all([
     fetchEvents({ includePast: true }),
-    params.cityId ? fetchCities() : [],
+    params.cityId ? fetchCities().catch(() => mockCities) : [],
   ]);
   // サンプルと本番の市町村IDは異なるため、美術館の所在地を市名で照合する。
   const city = cities.find(item => item.id === params.cityId);
   const matches = mergeEvents(catalog).filter(event => {
-    if (params.cityId && (event.officialUrl ? city?.name !== "盛岡市" : event.city_id !== params.cityId)) return false;
+    if (params.cityId) {
+      if (!city) return false;
+      if (event.officialUrl) {
+        if (city.name !== "盛岡市") return false;
+      } else if (event.sample) {
+        if (mockCities.find(item => item.id === event.city_id)?.name !== city.name) return false;
+      } else if (cities === mockCities || event.city_id !== params.cityId) return false;
+    }
     return !keyword || event.title.toLowerCase().includes(keyword) ||
       (event.location ?? "").toLowerCase().includes(keyword);
   });

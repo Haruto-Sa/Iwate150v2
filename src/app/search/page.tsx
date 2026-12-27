@@ -38,7 +38,7 @@ export default async function SearchPage({ searchParams }: {
         cities={cities}
         genres={genres}
         defaultSpots={defaultSpots}
-        defaultEvents={events}
+        defaultEvents={events.slice(0, 4)}
       />
     </div>
   );

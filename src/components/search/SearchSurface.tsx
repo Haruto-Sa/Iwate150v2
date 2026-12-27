@@ -62,6 +62,7 @@ function buildSearchQuery(params: {
   tab: SearchTab;
   keyword: string;
   cityId: string;
+  cityName?: string;
   genreId: string;
   page: number;
   pageSize: number;
@@ -72,6 +73,7 @@ function buildSearchQuery(params: {
   query.set("pageSize", String(params.pageSize));
   if (params.keyword) query.set("keyword", params.keyword);
   if (params.cityId !== "all") query.set("cityId", params.cityId);
+  if (params.tab === "event" && params.cityName) query.set("cityName", params.cityName);
   if (params.tab === "spot" && params.genreId !== "all") query.set("genreId", params.genreId);
   return query;
 }
@@ -150,6 +152,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
           tab,
           keyword: debouncedKeyword,
           cityId: selectedCityId,
+          cityName: cityById.get(Number(selectedCityId))?.name,
           genreId: selectedGenreId,
           page,
           pageSize: PAGE_SIZE,
@@ -180,7 +183,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
     return () => {
       controller.abort();
     };
-  }, [debouncedKeyword, isIdleState, page, selectedCityId, selectedGenreId, tab]);
+  }, [cityById, debouncedKeyword, isIdleState, page, selectedCityId, selectedGenreId, tab]);
 
   /**
    * スポットカード用の画像パス（thumb優先）を返す。
@@ -210,17 +213,11 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
   const getEventImagePathValue = useCallback(
     (event: HomeEvent): string | null => {
       if (event.officialUrl || event.sample) return null;
-      if (event.city_id) {
-        const city = cityById.get(event.city_id);
-        return city?.image_thumb_path ?? city?.image_path ?? null;
-      }
-      if (!event.location) return null;
-      const matched = cities.find(
-        (city) => event.location?.includes(city.name) || city.name.includes(event.location ?? "")
-      );
+      // 初期表示と検索時のデータ源が違っても別の市の写真を出さない。
+      const matched = cities.find(city => event.location?.includes(city.name));
       return matched?.image_thumb_path ?? matched?.image_path ?? null;
     },
-    [cities, cityById]
+    [cities]
   );
 
   const activeItems = tab === "spot" ? spotResult.items : eventResult.items;

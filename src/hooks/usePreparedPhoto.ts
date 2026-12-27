@@ -31,7 +31,7 @@ export function usePreparedPhoto(build: PhotoBuilder, enabled: boolean) {
       // Promise.resolve によって生成関数の同期例外も同じエラー経路に集約する。
       void Promise.race([Promise.resolve().then(build), timeout])
         .then((blob) => {
-          if (!blob) throw new Error("Photo is empty");
+          if (!blob?.size) throw new Error("Photo is empty");
           if (!disposed) {
             setResult({ source: build, file: new File([blob], "iwate-memory.png", { type: "image/png" }), error: null });
           }

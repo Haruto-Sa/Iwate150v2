@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 
 test("カメラ不在でも警告ダイアログを開かず関連ページへ移動できる", async ({ page }) => {
@@ -108,7 +109,13 @@ test("ファイル共有非対応でもPNGを保存できる", async ({ page }) 
   expect(await download.failure()).toBeNull();
 });
 
-test("写真上の文字とスタンプを移動・拡大でき、指を離すと操作が終わる", async ({ page }) => {
+/**
+ * 合成した単色の写真で編集画面を開く。
+ * @param page - 検証用のページ
+ * @returns 編集画面の読み込み完了
+ * @example await openPhotoEditor(page);
+ */
+async function openPhotoEditor(page: Page) {
   await page.addInitScript(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 800;
@@ -117,6 +124,45 @@ test("写真上の文字とスタンプを移動・拡大でき、指を離す�
     sessionStorage.setItem("capturedPhoto", canvas.toDataURL("image/png"));
   });
   await page.goto("/camera/edit");
+}
+
+test("写真上の文字を選び直して編集し、スタンプを選んで削除できる", async ({ page }) => {
+  await openPhotoEditor(page);
+  const caption = page.getByText("Iwate Trip!", { exact: true });
+  const photo = page.getByRole("img", { name: "撮影した岩手旅の写真" });
+  const remove = page.getByRole("button", { name: "削除", exact: true });
+  await photo.click();
+  await expect(remove).toHaveCount(0);
+  await caption.click();
+  await expect(remove).toBeVisible();
+  await page.getByRole("button", { name: "テキスト", exact: true }).click();
+  await page.getByLabel("写真に添える文字").fill("岩手の旅");
+  const updated = page.getByText("岩手の旅", { exact: true });
+  await expect(updated).toBeVisible();
+  const sticker = page.getByText("✨", { exact: true });
+  await sticker.click();
+  await remove.click();
+  await expect(sticker).toHaveCount(0);
+  await expect(updated).toBeVisible();
+});
+
+for (const interruption of ["pointercancel", "blur"]) {
+  test(`写真のドラッグが${interruption}で中断されたら次のポインター移動では装飾が動かない`, async ({ page }) => {
+    await openPhotoEditor(page);
+    const caption = page.getByText("Iwate Trip!", { exact: true });
+    const photo = page.getByRole("img", { name: "撮影した岩手旅の写真" });
+    await expect(caption).toBeVisible();
+    const before = await caption.evaluate(el => (el as HTMLElement).style.left);
+    await caption.dispatchEvent("pointerdown", { pointerId: 3, clientX: 160, clientY: 260 });
+    if (interruption === "pointercancel") await caption.dispatchEvent("pointercancel", { pointerId: 3 });
+    else await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await photo.dispatchEvent("pointermove", { pointerId: 3, clientX: 32, clientY: 60 });
+    expect(await caption.evaluate(el => (el as HTMLElement).style.left)).toBe(before);
+  });
+}
+
+test("写真上の文字とスタンプを移動・拡大でき、指を離すと操作が終わる", async ({ page }) => {
+  await openPhotoEditor(page);
   const photo = page.getByRole("img", { name: "撮影した岩手旅の写真" });
   const caption = page.getByText("Iwate Trip!", { exact: true });
   await expect(caption).toBeVisible();

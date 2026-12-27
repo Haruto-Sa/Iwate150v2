@@ -34,7 +34,7 @@ describe("usePreparedPhoto", () => {
     expect(result.current.file?.name).toBe("iwate-memory.png");
   });
 
-  it.each([null, new Error("decode failed")])("reports a failed or empty export: %s", async (value) => {
+  it.each([null, new Blob([], { type: "image/png" }), new Error("decode failed")])("reports a failed or empty export: %s", async (value) => {
     const build = async () => { if (value instanceof Error) throw value; return value; };
     const { result } = renderHook(() => usePreparedPhoto(build, true));
     await act(() => vi.advanceTimersByTimeAsync(150));

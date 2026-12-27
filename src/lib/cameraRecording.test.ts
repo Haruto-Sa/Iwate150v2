@@ -91,6 +91,54 @@ describe("bounded camera recording", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it.each(["手動", "時間上限"])("停止要求前に届いた終了通知では動画を破棄し、再録画は%sで保存する", async mode => {
+    const interrupted = startCameraRecording(canvas, vi.fn(), vi.fn());
+    recorder.ondataavailable!({ data: new Blob(["incomplete"]) });
+    const lateStop = recorder.onstop!;
+    recorder.state = "inactive";
+    lateStop();
+    await expect(interrupted.result).rejects.toThrow("Recording interrupted");
+    expect(recorder.stop).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(track.onended).toBeNull();
+    expect(recorder.ondataavailable).toBeNull();
+    expect(recorder.onstop).toBeNull();
+    expect(recorder.onerror).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const next = startCameraRecording(canvas, vi.fn(), vi.fn());
+    lateStop();
+    recorder.ondataavailable!({ data: new Blob(["new"]) });
+    if (mode === "手動") {
+      next.stop();
+    } else {
+      await vi.advanceTimersByTimeAsync(CAMERA_VIDEO_MAX_MS - 1);
+      expect(recorder.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(recorder.stop).toHaveBeenCalledOnce();
+    recorder.ondataavailable!({ data: new Blob(["end"]) });
+    recorder.onstop!();
+    const saved = await next.result;
+    expect(saved.type).toBe("video/webm");
+    expect(saved.size).toBe(6);
+    expect(track.stop).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("録画器の停止と終了通知の間に停止操作をしても未完成動画を確定しない", async () => {
+    const recording = startCameraRecording(canvas, vi.fn(), vi.fn());
+    recorder.ondataavailable!({ data: new Blob(["incomplete"]) });
+    const lateStop = recorder.onstop!;
+    recorder.state = "inactive";
+    recording.stop();
+    lateStop();
+    await expect(recording.result).rejects.toThrow("Recording interrupted");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(recorder.onstop).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stops automatically and bounds a missing stop event", async () => {
     const recording = startCameraRecording(canvas, vi.fn(), vi.fn());
     const assertion = expect(recording.result).rejects.toThrow("stop timed out");

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { City, Event, Genre, Spot } from "@/lib/types";
-import { Search, LocateFixed, Navigation, Image as ImageIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, LocateFixed, Navigation, ChevronLeft, ChevronRight } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Button } from "@/components/ui/Button";
 import { PageShortcut } from "@/components/ui/PageShortcut";
@@ -11,7 +11,8 @@ import Image from "next/image";
 import { useResolvedStorageUrls } from "@/lib/storageSignedClient";
 import { findSpotVisitorStatistic } from "@/lib/spotVisitorStatistics";
 import { SpotCard } from "@/components/ui/SpotCard";
-import { splitEventsByTimeline } from "@/lib/eventFilters";
+import type { HomeEvent } from "@/lib/homeEvents";
+import { getCurrentDateKey, splitEventsByTimeline } from "@/lib/eventFilters";
 
 type SearchTab = "spot" | "event";
 type SpotSearchResponse = {
@@ -207,7 +208,8 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
    * const path = getEventImagePathValue(event);
    */
   const getEventImagePathValue = useCallback(
-    (event: Event): string | null => {
+    (event: HomeEvent): string | null => {
+      if (event.officialUrl) return null;
       if (event.city_id) {
         const city = cityById.get(event.city_id);
         return city?.image_thumb_path ?? city?.image_path ?? null;
@@ -246,6 +248,38 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
     tab,
   ]);
   const resolvedImageMap = useResolvedStorageUrls(visibleImagePaths, "image");
+
+  /**
+   * 初期候補・開催中・終了済みのカードで日程と情報源を揃える。
+   * @param event - 公開日程
+   * @returns 検索結果のカード
+   * @example defaultEvents.map(renderEvent)
+   */
+  function renderEvent(event: HomeEvent) {
+    const path = getEventImagePathValue(event);
+    const image = path ? resolvedImageMap.get(path) ?? getImageUrl(path) : null;
+    return (
+      <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1 basis-36">
+            <p>{event.location ?? "未設定"}</p>
+            {event.end_date && event.end_date !== event.start_date && <p>{event.end_date}まで</p>}
+            {event.officialUrl && event.fetchedAt && (
+              <div className="flex flex-wrap items-center gap-x-3">
+                <a className="inline-flex min-h-11 items-center text-app-accent-ink underline" href={event.officialUrl}>公式情報</a>
+                <span className="text-xs">{getCurrentDateKey(new Date(event.fetchedAt))} 取得</span>
+              </div>
+            )}
+          </div>
+          {image && (
+            <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg">
+              <Image src={image} alt="" fill sizes="96px" className="object-cover" />
+            </div>
+          )}
+        </div>
+      </GlassCard>
+    );
+  }
 
   const startIndex = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const endIndex = Math.min(page * PAGE_SIZE, total);
@@ -372,36 +406,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <h2 className="text-lg font-semibold text-app-ink-strong">もうすぐ開催</h2>
             </div>
             <div className="card-grid">
-              {defaultEvents.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {defaultEvents.map(renderEvent)}
             </div>
           </section>}
         </div>
@@ -423,36 +428,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <div className="col-span-full px-1">
                 <h2 className="text-lg font-semibold text-app-ink-strong">開催予定</h2>
               </div>
-              {groupedEvents.upcoming.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {groupedEvents.upcoming.map(renderEvent)}
             </>
           )}
 
@@ -461,36 +437,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <div className="col-span-full px-1">
                 <h2 className="text-lg font-semibold text-app-ink-strong">過去のイベント</h2>
               </div>
-              {groupedEvents.past.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {groupedEvents.past.map(renderEvent)}
             </>
           )}
 

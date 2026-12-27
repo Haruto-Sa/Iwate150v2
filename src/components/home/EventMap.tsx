@@ -38,7 +38,9 @@ export function EventMap({ events }: { events: HomeEvent[] }) {
         }
         const title = venue.events.map(event => event.title).join("、");
         const icon = L.divIcon({ className: "rounded-full bg-app-accent-ink text-app-surface grid place-items-center border-2 border-white shadow", html: String(venue.events.length), iconSize: [44, 44] });
-        L.marker([venue.lat, venue.lng], { icon, title, alt: title }).addTo(map).bindPopup(popup, { maxHeight: 155, maxWidth: 210 });
+        const marker = L.marker([venue.lat, venue.lng], { icon, title }).addTo(map).bindPopup(popup, { maxHeight: 155, maxWidth: 210 });
+        // divIconではaltが反映されず、表示件数だけが読み上げられる。
+        marker.getElement()?.setAttribute("aria-label", `${venue.events[0].location}のイベント${venue.events.length}件`);
       }
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; map?.remove(); };

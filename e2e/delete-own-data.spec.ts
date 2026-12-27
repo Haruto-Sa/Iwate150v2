@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures";
+import { mockStampCatalog } from "../src/lib/mockData";
 
 // UIの契約検証。認証・削除結果は差し替え、実DBの削除を実行しない。
 test.use({ serviceWorkers: "block" });
@@ -7,7 +8,17 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
   let fail = true;
   let deletions = 0;
   let signouts = 0;
-  await page.addInitScript(() => localStorage.setItem("voja_guest_favorites", "[1]"));
+  let deleted = false;
+  const writes: string[] = [];
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("fixture-ready")) {
+      localStorage.setItem("voja_guest_favorites", "[1]");
+      sessionStorage.setItem("fixture-ready", "true");
+    }
+  });
+  await page.route("**/api/stamps/catalog", route => route.fulfill({ json: {
+    ...mockStampCatalog, isSample: false, spots: mockStampCatalog.spots.map(spot => ({ ...spot, isSample: false })),
+  } }));
   await page.route("**/api/auth/session", (route) => route.fulfill({ json: authenticated
     ? { user: { id: "traveler-A", role: "user" }, expires: "2099-01-01T00:00:00Z" }
     : null }));
@@ -22,14 +33,38 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
     expect(route.request().headers()["x-session-user"]).toBe("traveler-A");
     expect(route.request().postDataJSON()).toEqual({ confirmation: "delete" });
     deletions++;
+    if (!fail) deleted = true;
     return route.fulfill({ status: fail ? 503 : 200, json: fail ? { error: "unavailable" } : { success: true } });
   });
-  await page.route("**/api/me/favorites**", (route) => route.fulfill({ json: { items: [], nextOffset: null } }));
+  await page.route("**/api/me/favorites**", route => {
+    const request = route.request();
+    if (request.method() !== "GET") {
+      writes.push(request.method());
+      expect(request.postDataJSON()).toEqual({ spotIds: [1] });
+    }
+    const items = writes.length && !deleted ? [{ id: 1, spot_id: 1, user_id: 1, created_at: "2026-01-01" }] : [];
+    return route.fulfill({ json: { items, nextOffset: null, persistedSpotIds: items.map(item => item.spot_id) } });
+  });
+  await page.route("**/api/me/stamps**", route => route.fulfill({ json: {
+    items: deleted ? [] : [{ id: 1, spot_id: 1, user_id: 1, created_at: "2026-01-01" }], nextOffset: null,
+  } }));
+  await page.route("**/api/me/municipal-stamps", route => route.fulfill({ json: {
+    items: deleted ? [] : [{ id: 1, municipality_code: "03201", collected_on: "2026-01-01", approximate_lat: 39.701, approximate_lng: 141.154 }],
+  } }));
+  await page.goto("/stamps");
+  await expect(page.getByRole("button", { name: "盛岡市の取得地点付近を見る" })).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", String(Math.round(100 / mockStampCatalog.spots.length)));
   await page.goto("/favorites");
+  await page.getByText("追加する内容を確認（1件）").click();
+  await page.getByRole("button", { name: "表示中の1件をこのアカウントに追加" }).click();
+  await expect(page.getByRole("button", { name: "盛岡城跡公園をお気に入りから削除" })).toBeVisible();
+  expect(writes).toEqual(["POST"]);
   await page.getByRole("link", { name: "保存データを削除", exact: true }).click();
   await expect(page).toHaveURL(/\/account$/);
+  await expect(page.getByText(/スタンプと保存した取得地点/)).toBeVisible();
   const button = page.getByRole("button", { name: "削除してログアウト" });
   page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("保存した取得地点");
     expect(dialog.message()).toContain("元に戻せません");
     expect(dialog.message()).toContain("以前のお気に入りは削除されません");
     await dialog.dismiss();
@@ -50,4 +85,16 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
   expect(await page.evaluate(() => localStorage.getItem("voja_guest_favorites"))).toBe("[1]");
   await page.reload();
   await expect(button).toHaveCount(0);
+
+  // 同じ認証IDで再ログインしても、以前に取り込んだ端末のバックアップを再追加しない。
+  authenticated = true;
+  await page.goto("/favorites");
+  await expect(page.getByRole("link", { name: "最初の旅先を探す" })).toBeVisible();
+  await expect(page.getByText("以前この端末に保存したスポット")).toHaveCount(0);
+  expect(writes).toEqual(["POST"]);
+  expect(await page.evaluate(() => localStorage.getItem("voja_guest_favorites"))).toBe("[1]");
+  await page.goto("/stamps");
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  await expect(page.getByText("0 / 33市町村", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /の取得地点付近を見る/ })).toHaveCount(0);
 });

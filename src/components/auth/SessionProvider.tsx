@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   SessionProvider as NextAuthSessionProvider,
   signIn as nextAuthSignIn,
@@ -37,7 +37,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   return (
-    <NextAuthSessionProvider>
+    <NextAuthSessionProvider refetchOnWindowFocus={false}>
       <AuthSessionBridge>{children}</AuthSessionBridge>
     </NextAuthSessionProvider>
   );
@@ -84,21 +84,38 @@ function useSessionLifetime(expires: string | undefined) {
 function AuthSessionBridge({ children }: { children: ReactNode }) {
   const { data, status: sessionStatus, update } = useSession();
   const valid = useSessionLifetime(data?.expires);
-  // Auth.js はタブ復帰後の再照会中も直前のセッションを返す。
-  // 新しい応答が届くまで、前の利用者の記録や地点を画面に戻さない。
-  const [stale, setStale] = useState<typeof data>(null);
-  if (stale && stale !== data) setStale(null);
+  const checking = useRef(false);
+  const repeat = useRef(false);
+  const [verification, setVerification] = useState<"loading" | "unauthenticated" | null>(null);
   useEffect(() => {
     if (!data) return;
-    /** 復帰時に再確認前の応答を無効にする。@returns なし @example onVisibility(); */
-    function onVisibility() {
-      if (document.visibilityState === "visible") setStale(data);
+    const deadline = Date.parse(data.expires);
+    /** 連続復帰時も最後の照会が済むまで本人情報を隠す。@returns 再確認の完了 @example await onVisibility(); */
+    async function onVisibility() {
+      if (document.visibilityState !== "visible") return;
+      if (checking.current) { repeat.current = true; return; }
+      if (sessionStatus !== "authenticated" || !(deadline > Date.now())) return;
+      checking.current = true;
+      setVerification("loading");
+      try {
+        let confirmed;
+        do {
+          repeat.current = false;
+          confirmed = await update();
+        } while (repeat.current);
+        // Auth.jsのupdateは未認証応答でも古いdataを保持する。
+        setVerification(confirmed?.user?.id ? null : "unauthenticated");
+      } catch {
+        setVerification("unauthenticated");
+      } finally {
+        checking.current = false;
+      }
     }
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [data]);
+  }, [data, sessionStatus, update]);
   const status: AuthStatus = sessionStatus === "authenticated" && (!valid || !data?.user?.id)
-    ? "unauthenticated" : stale && stale === data ? "loading" : sessionStatus;
+    ? "unauthenticated" : verification ?? sessionStatus;
 
   // data.user の各フィールドを個別に依存にすることで、
   // セッション内容が変わらない限り新しいオブジェクト参照を作らない

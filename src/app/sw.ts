@@ -139,6 +139,47 @@ const serwist = new Serwist({
   },
 });
 
+/**
+ * Serwist 9の期限管理にも旧URLが残る。既存のキャッシュ情報だけを対象にする。
+ * @returns 期限管理レコードの確認と削除の完了
+ * @example await clearPrivateCacheMetadata();
+ */
+async function clearPrivateCacheMetadata(): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const name = "serwist-expiration";
+  if (indexedDB.databases && !(await indexedDB.databases()).some(db => db.name === name)) return;
+
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open(name);
+    // 初回起動時や別タブで削除済みの場合、空のDBを作るとSerwistの初期化を妨げる。
+    open.onupgradeneeded = () => open.transaction?.abort();
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      if (db.version !== 1 || !db.objectStoreNames.contains("cache-entries")) {
+        db.close();
+        return resolve();
+      }
+      const tx = db.transaction("cache-entries", "readwrite");
+      db.close();
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      const entries = tx.objectStore("cache-entries").openCursor();
+      entries.onsuccess = () => {
+        const entry = entries.result;
+        if (!entry) return;
+        const url = entry.value?.url;
+        try {
+          if (typeof url === "string" && isPrivateUrl(new URL(url))) entry.delete();
+        } catch {
+          // URLとして判別できない古いレコードは変更せず、次の行を調べる。
+        }
+        entry.continue();
+      };
+    };
+  });
+}
+
 // 旧版が保存した署名画像・認証API・管理画面のHTML/RSC応答を更新時に除去する。
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
@@ -153,6 +194,8 @@ self.addEventListener("activate", (event) => {
         }
       }
     }
+    // IndexedDBが利用できない環境でも新しい非キャッシュ規則を有効にする。
+    await clearPrivateCacheMetadata().catch(() => {});
   })());
 });
 

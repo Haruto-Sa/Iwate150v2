@@ -37,11 +37,11 @@ function MunicipalCollection({ identity }: { identity: string }) {
     active.current = true;
     const version = ++readVersion.current;
     fetchMunicipalStamps(identity).then(data => {
-      if (version === readVersion.current) setItems(data);
+      if (active.current && version === readVersion.current) setItems(data);
     }).catch(() => {
-      if (version === readVersion.current) setError("市町村の記録を確認できません。");
+      if (active.current && version === readVersion.current) setError("市町村の記録を確認できません。");
     });
-    return () => { active.current = false; readVersion.current++; };
+    return () => { active.current = false; };
   }, [identity]);
 
   /** @returns 一覧再取得の完了 @example await reload(); */

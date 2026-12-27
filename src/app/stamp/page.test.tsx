@@ -339,9 +339,13 @@ it.each([1, 3])("市町村の測位拒否・タイムアウト（code=%i）で�
   });
   render(<StampPage />);
   expect(await screen.findByText("0 / 33市町村")).toBeVisible();
+  const consent = screen.getByRole("checkbox", { name: /今回の取得地点付近も残す/ });
+  await userEvent.click(consent);
+  expect(consent).toBeChecked();
   const collect = screen.getByRole("button", { name: "現在地の市町村スタンプを押す" });
   await userEvent.click(collect);
   expect(await screen.findByRole("alert")).toHaveTextContent("取得できませんでした");
+  expect(consent).not.toBeChecked();
   expect(api.collectMunicipalStamp).not.toHaveBeenCalled();
   expect(screen.getByText("0 / 33市町村")).toBeVisible();
   await userEvent.click(collect);

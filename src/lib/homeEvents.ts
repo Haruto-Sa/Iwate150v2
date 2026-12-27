@@ -14,12 +14,11 @@ export type HomeEvent = Event & {
 /**
  * 同じ公式URLは最後の掲載を採用し、中止・日程変更前の重複も除く。
  * @param catalog - 公開カタログ
- * @param today - 日本時間の基準日
  * @param source - 美術館の確認済み日程
- * @returns 開催中・予定の一覧
- * @example homeEvents([])
+ * @returns 終了済みを含む重複のない日程
+ * @example mergeEvents([])
  */
-export function homeEvents(catalog: HomeEvent[], today = getCurrentDateKey(), source = snapshot): HomeEvent[] {
+export function mergeEvents(catalog: HomeEvent[], source = snapshot): HomeEvent[] {
   const byUrl = new Map(source.events.map(row => [row.url, row]));
 
   const rows = new Map<number, HomeEvent>();
@@ -43,7 +42,19 @@ export function homeEvents(catalog: HomeEvent[], today = getCurrentDateKey(), so
       lat: 39.6935664, lng: 141.124859, officialUrl: row.url, fetchedAt: source.fetchedAt,
     });
   }
-  return getUpcomingEvents([...rows.values()], today);
+  return [...rows.values()];
+}
+
+/**
+ * ホームでは検索と共通の日程から開催中・予定だけを表示する。
+ * @param catalog - 公開カタログ
+ * @param today - 日本時間の基準日
+ * @param source - 確認済み日程
+ * @returns 開催中・予定の一覧
+ * @example homeEvents([])
+ */
+export function homeEvents(catalog: HomeEvent[], today = getCurrentDateKey(), source = snapshot): HomeEvent[] {
+  return getUpcomingEvents(mergeEvents(catalog, source), today);
 }
 
 /**

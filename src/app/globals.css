@@ -116,7 +116,7 @@ button {
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--app-highlight);
   outline-offset: 4px;
-  scroll-margin-block: 6rem;
+  scroll-margin-block: clamp(2.5rem, 25vh - 6rem, 6rem);
   scroll-margin-inline: 1rem;
 }
 /* 重なる地図マーカーでもキーボードで選んだ対象を前面に表示する。 */

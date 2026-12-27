@@ -1,4 +1,6 @@
 import { expect, test } from "./fixtures";
+import snapshot from "../src/lib/exhibitions.json";
+import { getCurrentDateKey } from "../src/lib/eventFilters";
 
 // ルートごとに新しいcontextを使い、前ページの遷移・SW状態を持ち越さない。
 // 同じcontextでの実遷移はnavigation.spec.tsとpwa.spec.tsで別途検証する。
@@ -80,4 +82,65 @@ test.describe("OSMタイルの再読み込み", () => {
     await page.getByTitle("盛岡城跡公園", { exact: true }).click();
     await expect(page.locator(".leaflet-popup").getByRole("button", { name: "ルート検索" })).toBeVisible();
   });
+});
+
+test("ホームの開催地から同じ公式日程を検索でき、サンプルを区別する", async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const method of ["getCurrentPosition", "watchPosition"]) {
+      Object.defineProperty(navigator.geolocation, method, {
+        value: () => sessionStorage.setItem("eventLocationRequested", method),
+      });
+    }
+  });
+  const today = getCurrentDateKey();
+  const published = snapshot.events.filter(event => !event.cancelled);
+  const active = published.filter(event => event.end_date >= today);
+  await page.goto("/");
+  const map = page.getByRole("region", { name: "イベント開催地" });
+  const rows = page.locator('li[id^="home-event-"]');
+  await expect(rows.getByRole("link", { name: "公式情報" })).toHaveCount(active.length);
+  if (active.length) {
+    const marker = map.locator(".leaflet-marker-icon");
+    await expect(marker).toHaveText(String(active.length));
+    await marker.click();
+    const links = map.locator(".leaflet-popup-content a");
+    await expect(links).toHaveCount(active.length);
+    for (const event of active) {
+      const row = rows.filter({ has: page.getByRole("heading", { name: event.title, exact: true }) });
+      await expect(row.getByRole("link", { name: "公式情報" })).toHaveAttribute("href", event.url);
+      const link = links.filter({ hasText: event.title });
+      await expect(link).toHaveAttribute("href", `#${await row.getAttribute("id")}`);
+      await expect(link).toContainText(`${event.start_date}〜${event.end_date}`);
+    }
+    await links.first().click();
+    await expect(page.locator("li:target")).toBeInViewport();
+  } else {
+    // 全日程が終了した後も、架空のピンを置かず、過去の公式日程は検索できる。
+    await expect(map).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => sessionStorage.getItem("eventLocationRequested"))).toBeNull();
+  const initialTitles = (await rows.getByRole("heading").allTextContents()).slice(0, 4);
+  await page.getByRole("link", { name: "イベントを探す" }).click();
+  await expect(page).toHaveURL(/\/search\?tab=event$/);
+  const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
+  const target = active[0] ?? published[0];
+  await expect(page.locator("main .card-grid h2")).toHaveText(initialTitles);
+  expect(initialTitles).toHaveLength(Math.min(active.length + 3, 4));
+  await keyword.click();
+  await expect(keyword).toBeFocused();
+  await keyword.fill("岩手県立美術館");
+  await expect(page.getByRole("link", { name: "公式情報" })).toHaveCount(published.length);
+  for (const event of published) {
+    await expect(page.getByRole("heading", { name: event.title, exact: true })).toBeVisible();
+  }
+  await keyword.fill(target.title);
+  await expect(page.getByText(/イベント: 1 件/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: target.title, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "公式情報" })).toHaveAttribute("href", target.url);
+  await expect(page.getByRole("main")).toContainText(getCurrentDateKey(new Date(snapshot.fetchedAt)));
+  await expect(page.getByRole("main")).toContainText(target.end_date);
+  await expect(page.getByRole("main").locator("img")).toHaveCount(0);
+  await keyword.fill("週末ナイトマーケット");
+  await expect(page.getByRole("heading", { name: "【サンプル】盛岡週末ナイトマーケット" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "公式情報" })).toHaveCount(0);
 });

@@ -311,7 +311,15 @@ export function LeafletMap({
   }, [fitUserPos, markers, showUser]);
 
   return (
-    <div className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "" : "shadow-xl ring-1 ring-white/10"}`}>
+    <div
+      className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "" : "shadow-xl ring-1 ring-white/10"}`}
+      onFocusCapture={({ target }) => {
+        // Firefoxでは一部だけ見えている地図へTabで入ってもスクロールされない。
+        if (target.matches(".leaflet-container:focus-visible")) {
+          target.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+      }}
+    >
       <MapContainer
         key={`${centerKey}:${autoFit}`}
         center={[center.lat, center.lng]}

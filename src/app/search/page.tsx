@@ -1,6 +1,6 @@
 import { PageHeading } from "@/components/ui/PageHeading";
 import { pickFeaturedSpots } from "@/lib/featuredSpots";
-import { fetchCities, fetchEvents, fetchGenres, fetchSpots } from "@/lib/supabaseClient";
+import { fetchCities, fetchHomeEvents, fetchGenres, fetchSpots } from "@/lib/supabaseClient";
 import { SearchSurface } from "@/components/search/SearchSurface";
 import { buildPageMetadata } from "@/lib/seo";
 
@@ -26,7 +26,7 @@ export default async function SearchPage({ searchParams }: {
     fetchCities(),
     fetchGenres(),
     fetchSpots(),
-    fetchEvents({ limit: 4 }),
+    fetchHomeEvents(),
   ]);
   const defaultSpots = pickFeaturedSpots(spots, 8);
   return (
@@ -38,7 +38,7 @@ export default async function SearchPage({ searchParams }: {
         cities={cities}
         genres={genres}
         defaultSpots={defaultSpots}
-        defaultEvents={events}
+        defaultEvents={events.slice(0, 4)}
       />
     </div>
   );

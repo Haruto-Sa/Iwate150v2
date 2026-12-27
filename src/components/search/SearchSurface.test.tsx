@@ -183,6 +183,28 @@ describe("SearchSurface", () => {
     expect(filteredUrl.searchParams.get("keyword")).toBe("城");
     expect(filteredUrl.searchParams.get("cityId")).toBe("2");
     expect(filteredUrl.searchParams.get("genreId")).toBe("1");
+    expect(filteredUrl.searchParams.has("cityName")).toBe(false);
+  });
+
+  it("イベント検索で表示中の市町村名とIDを送り、同番号の別市の写真を使わない", async () => {
+    const mockFetch = vi.fn(async () => createJsonResponse({
+      items: [{ id: 30, title: "平泉の公演", city_id: 1, location: "平泉町", start_date: "2099-01-01" }],
+      total: 1, page: 1, pageSize: 50, hasNext: false,
+    }));
+    vi.stubGlobal("fetch", mockFetch);
+    const localCities = [
+      { id: 1, name: "盛岡市", image_path: "/morioka.jpg" },
+      { id: 2, name: "平泉町", image_path: "/hiraizumi.jpg" },
+    ];
+    const { container } = render(<SearchSurface cities={localCities} genres={genres} defaultSpots={[]}
+      defaultEvents={[{ ...defaultEvents[0], location: "市民ホール" }]} initialTab="event" />);
+    expect(container.querySelector("img")).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText("市区町村"), "2");
+    expect(await screen.findByText("平泉の公演")).toBeVisible();
+    const url = getLastRequestUrl(mockFetch);
+    expect(url.searchParams.get("cityId")).toBe("2");
+    expect(url.searchParams.get("cityName")).toBe("平泉町");
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("hiraizumi.jpg");
   });
 
   it("shows the keyword in the empty spot result message", async () => {

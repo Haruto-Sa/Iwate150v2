@@ -138,3 +138,34 @@ it("市町村だけ取得に失敗した場合はサンプルIDと同じDBイベ
   expect((await searchEvents({ cityId: 1, keyword: "公演" })).items).toEqual([]);
   expect((await searchEvents({ keyword: "公演" })).items).toEqual([expect.objectContaining({ title: "平泉の公演" })]);
 });
+
+it.each(["障害", "復旧"])("初期表示後に市町村APIが%sしても、選んだ市町村を別の同番号の地域と取り違えない", async mode => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let offline = mode === "復旧";
+  from.mockImplementation(table => {
+    const result = table === "cities"
+      ? offline
+        ? { data: null, error: { message: "offline" } }
+        : { data: [{ id: 1, name: "平泉町" }, { id: 42, name: "盛岡市" }], error: null }
+      : { data: [{ id: 5, city_id: 1, title: "平泉の公演", start_date: "2027-01-01" }], count: 1, error: null };
+    return Object.assign(Promise.resolve(result), {
+      select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(),
+    });
+  });
+  const { fetchCities } = await import("./supabaseClient");
+  const cities = await fetchCities();
+  offline = !offline;
+  const { GET } = await import("@/app/api/search/route");
+  const { NextRequest } = await import("next/server");
+  for (const name of ["平泉町", "盛岡市"]) {
+    const city = cities.find(item => item.name === name)!;
+    const query = new URLSearchParams({ tab: "event", cityId: String(city.id), cityName: city.name });
+    const response = await GET(new NextRequest(`https://example.com/api/search?${query}`));
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    const expected = name === "盛岡市" ? ["公式展"] : offline ? [] : ["平泉の公演"];
+    expect(result.items.map((item: { title: string }) => item.title)).toEqual(expected);
+  }
+});

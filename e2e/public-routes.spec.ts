@@ -119,14 +119,20 @@ test("ホームの開催地から同じ公式日程を検索でき、サンプ�
     await expect(map).toHaveCount(0);
   }
   expect(await page.evaluate(() => sessionStorage.getItem("eventLocationRequested"))).toBeNull();
+  const initialTitles = (await rows.getByRole("heading").allTextContents()).slice(0, 4);
   await page.getByRole("link", { name: "イベントを探す" }).click();
   await expect(page).toHaveURL(/\/search\?tab=event$/);
   const keyword = page.getByRole("textbox", { name: "スポット・イベントのキーワード" });
   const target = active[0] ?? published[0];
-  await expect(page.getByRole("link", { name: "公式情報" })).toHaveCount(active.length);
-  await expect(page.getByRole("heading", { name: "【サンプル】盛岡週末ナイトマーケット" })).toBeVisible();
+  await expect(page.locator("main .card-grid h2")).toHaveText(initialTitles);
+  expect(initialTitles).toHaveLength(Math.min(active.length + 3, 4));
   await keyword.click();
   await expect(keyword).toBeFocused();
+  await keyword.fill("岩手県立美術館");
+  await expect(page.getByRole("link", { name: "公式情報" })).toHaveCount(published.length);
+  for (const event of published) {
+    await expect(page.getByRole("heading", { name: event.title, exact: true })).toBeVisible();
+  }
   await keyword.fill(target.title);
   await expect(page.getByText(/イベント: 1 件/)).toBeVisible();
   await expect(page.getByRole("heading", { name: target.title, exact: true })).toBeVisible();

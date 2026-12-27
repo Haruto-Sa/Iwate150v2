@@ -81,3 +81,51 @@ test("市町村APIの未認証アクセスは本人記録を返さない", async
   expect(response.headers()["cache-control"]).toContain("no-store");
   expect(await response.json()).not.toHaveProperty("items");
 });
+
+for (const nextUser of [null, "B", "A"]) {
+  test(`タブ復帰の確認中は地点を隠し、確認後は${nextUser ?? "未ログイン"}の表示に戻る`, async ({ page }) => {
+    let resumed = false;
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    await page.route("**/api/auth/session", async route => {
+      if (resumed) await pending;
+      const id = resumed ? nextUser : "A";
+      await route.fulfill({ json: id ? { user: { id, role: "user" }, expires: "2099-01-01T00:00:00Z" } : null });
+    });
+    await page.route("**/api/me/stamps*", route => route.fulfill({ json: { items: [], nextOffset: null } }));
+    await page.route("**/api/me/municipal-stamps", route => {
+      const user = route.request().headers()["x-session-user"];
+      expect(user).toBe(resumed ? nextUser : "A");
+      const municipality_code = user === "A" ? "03524" : "03201";
+      return route.fulfill({ json: { items: [{ id: 1, municipality_code, collected_on: "2026-11-30", approximate_lat: 39.701, approximate_lng: 141.154 }] } });
+    });
+    await page.route("**/tile.openstreetmap.org/**", route => route.abort());
+    await page.goto("/stamps");
+    const show = page.getByRole("button", { name: "一戸町の取得地点付近を見る" });
+    const map = page.getByRole("region", { name: "一戸町の取得地点付近の地図" });
+    await show.click();
+    await expect(map).toBeVisible();
+
+    resumed = true;
+    const request = page.waitForRequest(req => req.url().endsWith("/api/auth/session") && req.method() === "GET");
+    await page.evaluate(() => {
+      for (const state of ["hidden", "visible"]) {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+        Object.defineProperty(document, "hidden", { configurable: true, value: state === "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    });
+    await request;
+    try {
+      await expect(map).toHaveCount(0);
+      await expect(show).toHaveCount(0);
+      await expect(page.getByText("2026-11-30", { exact: true })).toHaveCount(0);
+    } finally { release(); }
+
+    if (nextUser === null) await expect(page.getByRole("link", { name: "ログインして33市町村を集める" })).toBeVisible();
+    else if (nextUser === "B") await expect(page.getByRole("button", { name: "盛岡市の取得地点付近を見る" })).toBeVisible();
+    else await expect(show).toBeVisible();
+    if (nextUser !== "A") await expect(show).toHaveCount(0);
+    await expect(map).toHaveCount(0);
+  });
+}

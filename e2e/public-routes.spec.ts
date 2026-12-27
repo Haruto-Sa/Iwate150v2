@@ -79,12 +79,13 @@ test.describe("OSMタイルの再読み込み", () => {
     await expect(page.getByText("地図を読み込めません。ルート検索をご利用ください。")).toHaveCount(0);
     await expect.poll(() => page.locator(".leaflet-tile-loaded").count()).toBeGreaterThan(0);
     await expect(page.getByTitle("盛岡城跡公園", { exact: true })).toBeVisible();
+    await expect(page.getByTitle("盛岡城跡公園", { exact: true })).toHaveAccessibleName(/盛岡城跡公園/);
     await page.getByTitle("盛岡城跡公園", { exact: true }).click();
     await expect(page.locator(".leaflet-popup").getByRole("button", { name: "ルート検索" })).toBeVisible();
   });
 });
 
-test("ホームの開催地から同じ公式日程を検索でき、サンプルを区別する", async ({ page }) => {
+test("ホームの開催地から同じ公式日程を検索でき、サンプルを区別する", async ({ page, browserName }) => {
   await page.addInitScript(() => {
     for (const method of ["getCurrentPosition", "watchPosition"]) {
       Object.defineProperty(navigator.geolocation, method, {
@@ -112,7 +113,18 @@ test("ホームの開催地から同じ公式日程を検索でき、サンプ�
       await expect(link).toHaveAttribute("href", `#${await row.getAttribute("id")}`);
       await expect(link).toContainText(`${event.start_date}〜${event.end_date}`);
     }
-    await links.first().click();
+    await expect(marker).toHaveAccessibleName(/岩手県立美術館/);
+    await map.locator(".leaflet-popup-close-button").click();
+    await expect(links).toHaveCount(0);
+    await marker.press("Enter");
+    await expect(links.first()).toBeVisible();
+    if (!await links.first().evaluate(el => el === document.activeElement)) {
+      await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+    }
+    await expect(links.first()).toBeFocused();
+    const destination = await links.first().getAttribute("href");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => new URL(page.url()).hash).toBe(destination);
     await expect(page.locator("li:target")).toBeInViewport();
   } else {
     // 全日程が終了した後も、架空のピンを置かず、過去の公式日程は検索できる。

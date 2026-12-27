@@ -119,3 +119,30 @@ it("署名成功後にタイマーが残らず20秒後も誤警告しない", as
     expect(warn).not.toHaveBeenCalled();
   } finally { warn.mockRestore(); }
 });
+
+for (const cache of ["メモリ", "localStorage"] as const) {
+  it.each([
+    ["NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET", "new-bucket", "new-bucket"],
+    ["NEXT_PUBLIC_SUPABASE_URL", "https://new.example", "browser-bucket"],
+  ])(`${cache}に残る移行前の署名を同一パスへ流用しない (%s)`, async (setting, value, newBucket) => {
+    const path = "images/a.jpg";
+    const previous = `https://storage.example/storage/v1/object/sign/browser-bucket/${path}?token=old`;
+    const origin = setting === "NEXT_PUBLIC_SUPABASE_URL" ? value : "https://storage.example";
+    const current = `${origin}/storage/v1/object/sign/${newBucket}/${path}?token=new`;
+    signing.sign.mockResolvedValueOnce({ data: { signedUrl: previous }, error: null })
+      .mockResolvedValueOnce({ data: { signedUrl: current }, error: null });
+    const initial = await import("./storageSignedClient");
+    expect(await initial.resolveClientSignedStorageUrl(path, "image")).toBe(previous);
+
+    vi.stubEnv(setting, value);
+    if (cache === "localStorage") vi.resetModules();
+    const migrated = await import("./storageSignedClient");
+    expect(await migrated.resolveClientSignedStorageUrl(path, "image")).toBe(current);
+    expect(signing.from).toHaveBeenLastCalledWith(newBucket);
+    // 同じ移行先では再読み込み後も新しい署名を使い回せる。
+    vi.resetModules();
+    const reloaded = await import("./storageSignedClient");
+    expect(await reloaded.resolveClientSignedStorageUrl(path, "image")).toBe(current);
+    expect(signing.sign).toHaveBeenCalledTimes(2);
+  });
+}

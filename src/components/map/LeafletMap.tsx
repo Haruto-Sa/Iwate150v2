@@ -3,7 +3,7 @@
 import "leaflet/dist/leaflet.css";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DivIcon, Icon, Map as Leaflet } from "leaflet";
+import type { DivIcon, Icon, Map as Leaflet, Marker as LeafletMarker } from "leaflet";
 import type { MarkerProps } from "react-leaflet";
 import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from "@/lib/config";
 import { Button } from "@/components/ui/Button";
@@ -34,8 +34,13 @@ const MapMarker = dynamic<MarkerProps>(
      * @example <MapMarker position={[39.7, 141.1]}>説明</MapMarker>
      */
     function MapMarkerInner({ children, ...props }: MarkerProps) {
+      const marker = useRef<LeafletMarker>(null);
+      useEffect(() => {
+        // 画像からスタンプの印に切り替わるとLeafletはDOM要素を作り直す。
+        if (props.alt) marker.current?.getElement()?.setAttribute("aria-label", props.alt);
+      }, [props.alt, props.icon]);
       return (
-        <Marker {...props}>
+        <Marker ref={marker} {...props}>
           <Popup>{children}</Popup>
         </Marker>
       );
@@ -353,12 +358,14 @@ export function LeafletMap({
               ? nearby.length ? stampIcons.group(nearby.length + 1)
                 : stampStatus === "取得済み" ? stampIcons.earned : stampIcons.target
               : defaultIcon;
+          const title = `${spot.name}${stampStatus ? `（${stampStatus}）` : ""}`;
           return (
             <MapMarker
               // Leafletのtitleは生成時設定なので、取得状態が変わった印を作り直す。
               key={`${spot.id}:${stampStatus ?? "spot"}`}
               position={[spot.lat, spot.lng]}
-              title={`${spot.name}${stampStatus ? `（${stampStatus}）` : ""}`}
+              title={title}
+              alt={nearby.length ? `${title}ほか、計${nearby.length + 1}件のスポット` : title}
               zIndexOffset={stampStatus === "取得済み" ? 1000 : 0}
               {...(icon ? { icon } : {})}
             >
@@ -417,7 +424,7 @@ export function LeafletMap({
           );
         })}
         {userPos && userIcon && (
-          <MapMarker position={[userPos.lat, userPos.lng]} icon={userIcon}>
+          <MapMarker position={[userPos.lat, userPos.lng]} icon={userIcon} alt="現在地">
             <div className="text-sm font-semibold text-emerald-700">現在地</div>
           </MapMarker>
         )}

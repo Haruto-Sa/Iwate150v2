@@ -13,6 +13,7 @@ for (const width of [320, 1440]) {
       if (["/spots/1", "/stamps"].includes(route)) {
         const marker = page.getByTitle(route === "/stamps" ? "龍泉洞（対象スポット）" : "盛岡城跡公園", { exact: true });
         await expect(marker).toBeVisible();
+        await expect(marker).toHaveAccessibleName(route === "/stamps" ? /龍泉洞/ : /盛岡城跡公園/);
         await expect.poll(() => marker.evaluate(element => !(element instanceof HTMLImageElement) || element.naturalWidth > 0)).toBe(true);
       }
       const samples = [];

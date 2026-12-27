@@ -30,6 +30,7 @@ function MunicipalCollection({ identity }: { identity: string }) {
   const [busy, setBusy] = useState(false);
   const [saveLocation, setSaveLocation] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const mapTrigger = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const pending = useRef(false);
   const readVersion = useRef(0);
@@ -58,6 +59,8 @@ function MunicipalCollection({ identity }: { identity: string }) {
   async function collect() {
     if (pending.current || !items) return;
     pending.current = true; setBusy(true); setError(null);
+    // 今回の操作は選択時の値を使い、次の押印では改めて同意を得る。
+    setSaveLocation(false);
     try {
       if (!navigator.geolocation) throw new Error("このブラウザでは位置情報を利用できません。");
       const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }));
@@ -91,7 +94,7 @@ function MunicipalCollection({ identity }: { identity: string }) {
         <Button variant="outline" disabled={busy} onClick={() => void reload()}>市町村の記録を再読み込み</Button>
       </div>
       {current?.approximate_lat != null && current.approximate_lng != null && <div className="space-y-2">
-        <Button variant="outline" onClick={() => setSelected(null)}>地点の地図を閉じる</Button>
+        <Button variant="outline" onClick={() => { setSelected(null); mapTrigger.current?.focus(); }}>地点の地図を閉じる</Button>
         <RecordMap key={current.id} lat={current.approximate_lat} lng={current.approximate_lng} name={manifest.municipalities.find(city => city.code === selected)?.name ?? "市町村"} />
       </div>}
       {items && <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -101,7 +104,17 @@ function MunicipalCollection({ identity }: { identity: string }) {
             <h3 className="font-display text-lg">{city.name}</h3>
             <p>{item ? item.collected_on : "未取得"}</p>
             {item && <div className="mt-2 flex flex-wrap gap-2">
-              {item.approximate_lat != null && item.approximate_lng != null && <Button variant="outline" disabled={busy} onClick={() => setSelected(city.code)} aria-label={`${city.name}の取得地点付近を見る`}>地図で見る</Button>}
+              {item.approximate_lat != null && item.approximate_lng != null && <Button variant="outline" disabled={busy}
+                aria-label={`${city.name}の取得地点付近を見る`}
+                aria-controls={selected === city.code ? "municipal-stamp-map" : undefined}
+                onClick={event => {
+                  mapTrigger.current = event.currentTarget;
+                  if (selected !== city.code) return setSelected(city.code);
+                  // 同じ地図を選び直した時はタイルを再取得せず表示位置だけ戻す。
+                  const map = document.getElementById("municipal-stamp-map");
+                  map?.focus({ preventScroll: true });
+                  map?.scrollIntoView({ block: "center" });
+                }}>地図で見る</Button>}
               <Button variant="outline" disabled={busy} onClick={() => void remove(city.code)} aria-label={`${city.name}のスタンプを削除`}>削除</Button>
             </div>}
           </li>;

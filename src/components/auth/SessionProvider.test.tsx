@@ -68,3 +68,16 @@ it("切り替え中の旧ユーザーを隠し、新しいユーザーと延長�
   act(() => vi.advanceTimersByTime(1000));
   expect(result.current).toMatchObject({ status: "unauthenticated", user: null });
 });
+
+it("復帰確認が未認証なら古い本人情報を隠し、別タブから同期された新しい利用者を反映する", async () => {
+  session.update.mockResolvedValueOnce(null);
+  const { result, rerender } = renderHook(useAuthSession, { wrapper: SessionProvider });
+  expect(result.current.user?.id).toBe("A");
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  // Auth.js の update は null 応答でも直前の data を保持する。
+  rerender();
+  expect(result.current).toMatchObject({ status: "unauthenticated", user: null });
+  session.data = { user: { id: "B", name: "利用者B" }, expires: new Date(now + 2000).toISOString() };
+  rerender();
+  expect(result.current).toMatchObject({ status: "authenticated", user: { id: "B", name: "利用者B" } });
+});

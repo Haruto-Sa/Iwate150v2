@@ -105,6 +105,8 @@ export function startCameraRecording(
    */
   function stop(): void {
     if (settled || stopping) return;
+    // 端末側で終了し、stopイベントの配送だけが残っている場合も破棄する。
+    if (recorder.state === "inactive") { fail(new Error("Recording interrupted")); return; }
     stopping = true;
     cancelAnimationFrame(frame);
     clearTimeout(durationTimer);
@@ -143,6 +145,7 @@ export function startCameraRecording(
   recorder.onstop = () => {
     if (settled) return;
     if (!bytes) { fail(new Error("Recording is empty")); return; }
+    if (!stopping) { fail(new Error("Recording interrupted")); return; }
     let blob: Blob;
     try { blob = new Blob(chunks, { type: recorder.mimeType || mimeType }); } catch {
       fail(new Error("Recording could not be saved"));

@@ -282,3 +282,25 @@ describe("公開スタンプマップと本人収集", () => {
     expect(api.createStamp).not.toHaveBeenCalled();
   });
 });
+
+it.each([1, 3])("市町村の測位拒否・タイムアウト（code=%i）では保存せず再試行できる", async code => {
+  session.mockReturnValue({ user: { id: "A" }, status: "authenticated" });
+  geo.mockImplementationOnce((_: PositionCallback, reject: PositionErrorCallback) => {
+    reject({ code } as GeolocationPositionError);
+  });
+  api.collectMunicipalStamp.mockResolvedValueOnce({
+    id: 1, municipality_code: "03201", collected_on: "2026-12-27",
+    approximate_lat: null, approximate_lng: null,
+  });
+  render(<StampPage />);
+  expect(await screen.findByText("0 / 33市町村")).toBeVisible();
+  const collect = screen.getByRole("button", { name: "現在地の市町村スタンプを押す" });
+  await userEvent.click(collect);
+  expect(await screen.findByRole("alert")).toHaveTextContent("取得できませんでした");
+  expect(api.collectMunicipalStamp).not.toHaveBeenCalled();
+  expect(screen.getByText("0 / 33市町村")).toBeVisible();
+  await userEvent.click(collect);
+  expect(await screen.findByText("1 / 33市町村")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(api.collectMunicipalStamp).toHaveBeenCalledExactlyOnceWith("A", expect.any(Object), false);
+});

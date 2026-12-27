@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({ identity: "oauth:google:A" as string | null, u
 vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: state.identity } } : null }));
 const records: Record<string, Record<string, unknown>[]> = {
   users: [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }],
-  favorites: [], stamps: [],
+  favorites: [], stamps: [], municipal_stamps: [],
 };
 /**
  * 所有者条件を実際に評価するインメモリDB。実RLS検証の代替ではない。
@@ -20,6 +20,7 @@ function query(table: string) {
     eq: (key: string, value: unknown) => { filters.push((row) => row[key] === value); return builder; },
     in: (key: string, values: unknown[]) => { filters.push((row) => values.includes(row[key])); return builder; },
     order: () => builder,
+    limit: () => builder,
     range: async (start: number, end: number) => ({ data: records[table].filter((row) => filters.every((filter) => filter(row))).slice(start, end + 1), error: state.failure ? {} : null }),
     maybeSingle: async () => ({ data: records[table].find((row) => filters.every((filter) => filter(row))) ?? null, error: state.failure ? {} : null }),
     delete: () => { deletion = true; return builder; },
@@ -36,7 +37,7 @@ function query(table: string) {
         records[table] = records[table].filter((row) => !matching.includes(row));
         // schema.sqlの連鎖削除をモデル化する。実DB制約の検証ではない。
         if (table === "users") {
-          for (const child of ["stamps", "favorites"]) {
+          for (const child of ["stamps", "favorites", "municipal_stamps"]) {
             records[child] = records[child].filter((row) => !matching.some((owner) => owner.id === row.user_id));
           }
         }
@@ -49,6 +50,7 @@ function query(table: string) {
 vi.mock("@/lib/authServer", () => ({ getServerAdminClient: () => state.unavailable ? null : { from: query } }));
 import { GET, PUT, POST, DELETE } from "@/app/api/me/favorites/route";
 import { GET as getStamps, POST as postStamp } from "@/app/api/me/stamps/route";
+import { GET as getMunicipalStamps } from "@/app/api/me/municipal-stamps/route";
 import { DELETE as deleteOwnData } from "@/app/api/me/route";
 
 /** @param method - HTTP method @param body - 本文 @param origin - 送信元 @returns request @example request("PUT", {spotId: 3}); */
@@ -65,6 +67,10 @@ beforeEach(() => {
   records.users = [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }];
   records.favorites = [{ id: 1, user_id: 1, spot_id: 10 }, { id: 2, user_id: 2, spot_id: 20 }];
   records.stamps = [{ id: 1, user_id: 2, spot_id: 20 }];
+  records.municipal_stamps = [1, 2].map(user_id => ({
+    id: user_id, user_id, municipality_code: "03201", collected_on: "2026-12-27",
+    approximate_lat: 39.701, approximate_lng: 141.154,
+  }));
 });
 
 describe("本人の保存データを全削除", () => {
@@ -101,6 +107,8 @@ describe("本人の保存データを全削除", () => {
   });
   it("Aの登録と記録だけを削除し、Bを保持して再送も成功する", async () => {
     records.stamps.push({ id: 2, user_id: 1, spot_id: 30 });
+    const otherStamp = records.municipal_stamps[1];
+    expect((await (await getMunicipalStamps(request())).json()).items).toHaveLength(1);
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await deleteOwnData(request("DELETE", { confirmation: "delete" }));
       expect(response.status).toBe(200);
@@ -109,6 +117,14 @@ describe("本人の保存データを全削除", () => {
     expect(records.users).toEqual([{ id: 2, auth_id: "oauth:google:B" }]);
     expect(records.favorites).toEqual([{ id: 2, user_id: 2, spot_id: 20 }]);
     expect(records.stamps).toEqual([{ id: 1, user_id: 2, spot_id: 20 }]);
+    expect(records.municipal_stamps).toEqual([otherStamp]);
+    // 再ログイン時の同期で同じ認証IDに新しい登録行ができても、消去済みの記録は戻らない。
+    records.users.push({ id: 3, auth_id: "oauth:google:A" });
+    for (const read of [GET, getStamps, getMunicipalStamps]) {
+      const response = await read(request());
+      expect(response.status).toBe(200);
+      expect((await response.json()).items).toEqual([]);
+    }
   });
 
   it("未認証・確認なし・所有者指定・別Origin・利用者変更を拒否する", async () => {

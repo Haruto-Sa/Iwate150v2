@@ -63,6 +63,7 @@ export function CameraCapture() {
   const [renderedModels, setRenderedModels] = useState<string[]>([]);
   const renderedModelsRef = useRef<string[]>([]);
   const [faceHasResult, setFaceHasResult] = useState(false);
+  const [sceneError, setSceneError] = useState<"init" | "lost" | null>(null);
   const [faceError, setFaceError] = useState(false);
   const faceHasResultRef = useRef(false);
   const [status, setStatus] = useState<"idle" | "starting" | "ready" | "denied" | "captured">("idle");
@@ -113,12 +114,18 @@ export function CameraCapture() {
 
   const [captureDelay, setCaptureDelay] = useState<CaptureDelay>(0);
   const canCapture = status === "ready" && (selectedModels.length === 0 ||
-    (selectedModelsReady && detection !== null && selectedModels.every((id) => renderedModels.includes(id))));
+    (!sceneError && selectedModelsReady && detection !== null && selectedModels.every((id) => renderedModels.includes(id))));
   const { remaining, busy, start: startCapture, cancel: cancelCapture } = useCaptureTimer(canCapture, handleCapture);
 
   // Initialize Three.js scene
   const initThreeScene = useCallback(() => {
-    initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, rendererRef });
+    try {
+      initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, rendererRef });
+      setSceneError(rendererRef.current?.getContext().isContextLost() ? "lost" : null);
+    } catch {
+      // 映像取得の成否と3D描画の可否は別に扱う。
+      setSceneError("init");
+    }
   }, []);
 
   /**
@@ -506,7 +513,7 @@ export function CameraCapture() {
         setModelStatusMap((prev) => ({ ...prev, [id]: "idle" }));
       }
     }
-    if (status !== "ready") return;
+    if (status !== "ready" || sceneError) return;
 
     selectedModels.forEach((id) => {
       const currentStatus = modelStatusMap[id];
@@ -529,7 +536,7 @@ export function CameraCapture() {
       if (currentStatus === "error") return;
       loadModel(id, source.modelUrl, source.mtlUrl);
     });
-  }, [loadModel, modelStatusMap, selectedModels, status]);
+  }, [loadModel, modelStatusMap, sceneError, selectedModels, status]);
 
 
   // selectedModelsをrefで保持（render loop内で参照するため）
@@ -549,9 +556,34 @@ export function CameraCapture() {
     }
   }, [selectedModels]);
 
+  useEffect(() => {
+    const overlay = overlayCanvasRef.current;
+    if (!overlay) return;
+    /** 合成できない状態での撮影を止める。@returns なし @example lost(); */
+    function lost() {
+      setSceneError("lost");
+      renderedModelsRef.current = [];
+      setRenderedModels([]);
+      if (selectedModelsRef.current.length) {
+        cancelCapture();
+        cancelRecording();
+      }
+    }
+    /** Three.jsの復元後に描画を再開する。@returns なし @example restored(); */
+    function restored() {
+      if (rendererRef.current) setSceneError(null);
+    }
+    overlay.addEventListener("webglcontextlost", lost);
+    overlay.addEventListener("webglcontextrestored", restored);
+    return () => {
+      overlay.removeEventListener("webglcontextlost", lost);
+      overlay.removeEventListener("webglcontextrestored", restored);
+    };
+  }, [cancelCapture, cancelRecording]);
+
   // Three.js render loop（可視性はここで一元管理）
   useEffect(() => {
-    if (status !== "ready" || !rendererRef.current || !sceneRef.current || !cameraRef.current)
+    if (status !== "ready" || sceneError || !rendererRef.current || !sceneRef.current || !cameraRef.current)
       return;
 
     const overlay = overlayCanvasRef.current!;
@@ -630,7 +662,7 @@ export function CameraCapture() {
       observer.disconnect();
       cancelAnimationFrame(animFrame);
     };
-  }, [status]);
+  }, [sceneError, status]);
 
   // Cleanup
   useEffect(() => {
@@ -786,12 +818,14 @@ export function CameraCapture() {
         selectedModels={selectedModels}
         canCapture={canCapture}
         selectedModelErrors={selectedModelErrors}
+        sceneError={sceneError}
         faceError={faceError}
         selectedModelsLoading={selectedModelsLoading}
         faceHasResult={faceHasResult}
         hasDetection={!!detection}
         onRetry={() => {
           cancelCapture();
+          if (sceneError === "init") initThreeScene();
           if (faceError) {
             setFaceError(false);
             const attempt = startAttemptRef.current;

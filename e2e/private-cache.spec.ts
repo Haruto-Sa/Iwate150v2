@@ -26,7 +26,7 @@ test.beforeAll(async () => {
       return;
     }
     if (url.pathname.endsWith(".png") || url.pathname === "/_next/image") {
-      response.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store" });
+      response.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" });
       response.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1kAAAAASUVORK5CYII=", "base64"));
       return;
     }
@@ -157,4 +157,40 @@ test("更新時に旧画像キャッシュの署名付き原本と変換画像�
   await expect.poll(() => page.evaluate(async () => Promise.all(["voja-images", "legacy-cache"].map(async name =>
     (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname),
   )))).toEqual([publicImages, publicImages]);
+});
+
+test("更新時にSerwistの有効期限から署名付きURLだけを消し、公開画像と地図タイルを保つ", async ({ page }) => {
+  await page.goto(origin);
+  const tile = "/tiles/1/2/3.png";
+  const rows = [...signedImages, ...publicImages, tile].map(path => {
+    const cacheName = path === tile ? "voja-leaflet-tiles" : "voja-images";
+    const url = origin + path;
+    return { id: `${cacheName}|${url}`, cacheName, url, timestamp: Date.now() };
+  });
+  /**
+   * Serwistの期限DBを初回のみ旧データで初期化し、保存された行を読み取る。
+   * @param seed - 初回だけ登録する旧版の行
+   * @returns キー順の期限記録
+   * @example await entries(rows);
+   */
+  const entries = (seed: typeof rows = []) => page.evaluate(seed => new Promise<typeof seed>((resolve, reject) => {
+    const open = indexedDB.open("serwist-expiration", 1);
+    open.onerror = () => reject(open.error);
+    open.onupgradeneeded = () => {
+      const store = open.result.createObjectStore("cache-entries", { keyPath: "id" });
+      store.createIndex("cacheName", "cacheName");
+      store.createIndex("timestamp", "timestamp");
+      for (const row of seed) store.put(row);
+    };
+    open.onsuccess = () => {
+      const db = open.result;
+      const request = db.transaction("cache-entries").objectStore("cache-entries").getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      db.close();
+    };
+  }), seed);
+  expect(await entries(rows)).toHaveLength(rows.length);
+  await activateWorker(page);
+  await expect.poll(() => entries()).toEqual(rows.slice(signedImages.length));
 });

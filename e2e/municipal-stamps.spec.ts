@@ -40,7 +40,8 @@ test("市町村の取得・地点の同意・再読込・地図・削除", async
   expect(bodies[0]).not.toHaveProperty("user_id");
   await expect(section.getByRole("checkbox")).not.toBeChecked();
   await page.reload();
-  await section.getByRole("button", { name: "一戸町の取得地点付近を見る" }).click();
+  const showMap = section.getByRole("button", { name: "一戸町の取得地点付近を見る" });
+  await showMap.click();
   const map = section.getByRole("region", { name: "一戸町の取得地点付近の地図" });
   await expect(map).toBeFocused();
   const failure = section.getByRole("alert").filter({ hasText: "地図を読み込めません" });
@@ -52,19 +53,26 @@ test("市町村の取得・地点の同意・再読込・地図・削除", async
   await expect(map.locator(".leaflet-tile-loaded").first()).toBeVisible();
   await expect(failure).toHaveCount(0);
   await expect(map).toBeFocused();
+  await showMap.click();
+  await expect(map).toBeInViewport({ ratio: 0.5 });
+  await expect(map).toBeFocused();
   expect(await page.evaluate(() => sessionStorage.getItem("locationCount"))).toBe("1");
   expect(await page.evaluate(() => sessionStorage.getItem("watchPosition"))).toBeNull();
   expect(page.url()).not.toMatch(/39\.701|141\.154/);
   await page.setViewportSize({ width: 320, height: 850 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("municipal-map-320.png"), fullPage: false });
+  await section.getByRole("button", { name: "地点の地図を閉じる" }).click();
+  await expect(map).toHaveCount(0);
+  await expect(showMap).toBeFocused();
+  await expect(showMap).toBeInViewport();
   page.once("dialog", dialog => dialog.accept());
   await section.getByRole("button", { name: "一戸町のスタンプを削除" }).click();
   await expect(section.getByText("0 / 33市町村", { exact: true })).toBeVisible();
   await section.getByRole("button", { name: "現在地の市町村スタンプを押す", exact: true }).click();
   await expect(section.getByText("1 / 33市町村", { exact: true })).toBeVisible();
   expect(bodies.at(-1)?.saveLocation).toBe(false);
-  await expect(section.getByRole("button", { name: "一戸町の取得地点付近を見る" })).toHaveCount(0);
+  await expect(showMap).toHaveCount(0);
 });
 
 test("市町村APIの未認証アクセスは本人記録を返さない", async ({ request }) => {

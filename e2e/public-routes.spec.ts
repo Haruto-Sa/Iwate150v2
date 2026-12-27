@@ -114,6 +114,11 @@ test("ホームの開催地から同じ公式日程を検索でき、サンプ�
       await expect(link).toContainText(`${event.start_date}〜${event.end_date}`);
     }
     await expect(marker).toHaveAccessibleName(/岩手県立美術館/);
+    await links.first().click();
+    await expect(page.locator("li:target")).toBeInViewport();
+    // Enter による再移動も、リンクを押す前には未選択の状態から確認する。
+    await page.evaluate(() => { location.hash = ""; });
+    await expect(page.locator("li:target")).toHaveCount(0);
     await map.locator(".leaflet-popup-close-button").click();
     await expect(links).toHaveCount(0);
     await marker.press("Enter");

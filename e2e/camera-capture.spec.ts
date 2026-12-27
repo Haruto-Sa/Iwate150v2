@@ -507,9 +507,9 @@ test("録画形式の判定が例外でも写真を撮って編集へ進める",
   await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
 });
 
-test.describe("モデル配置の余白", () => {
+test.describe("3Dモデルの撮影", () => {
   test.use({ serviceWorkers: "block" });
-  test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
       const OriginalWorker = window.Worker;
@@ -535,6 +535,66 @@ test.describe("モデル配置の余白", () => {
           else { data.image.close(); self.postMessage({type:'result',multiFaceLandmarks:[face.map(([x,y])=>({x,y,z:0}))]}); }
         };`,
     }));
+  });
+
+  test("3D表示の初期化失敗時も通常撮影が可能で、再試行後にモデルを撮影できる", async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = new Proxy(original, {
+        apply(target, canvas, args) {
+          if (String(args[0]).startsWith("webgl")) return null;
+          return Reflect.apply(target, canvas, args);
+        },
+      });
+      Object.assign(window, { restoreWebGL: () => { HTMLCanvasElement.prototype.getContext = original; } });
+    });
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    const model = page.getByRole("button", { name: "そばっち", exact: true });
+    const error = page.getByRole("alert").filter({ hasText: "3D表示を開始できませんでした" });
+    await expect(error).toBeVisible({ timeout: 15000 });
+    await expect(shutter).toBeEnabled();
+    await expect(model).toBeDisabled();
+    await page.evaluate(() => (window as unknown as { restoreWebGL: () => void }).restoreWebGL());
+    await page.getByRole("button", { name: "読み込み直す" }).click();
+    await expect(error).toHaveCount(0);
+    await model.click();
+    await expect(page.getByRole("status").filter({ hasText: "少し離れる" })).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => (window as unknown as { layoutTestWorker: Worker }).layoutTestWorker.postMessage({ type: "resize-fixture" }));
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("capturedModels")!))).toEqual(["sobacchi"]);
+  });
+
+  test("3D表示の中断で予約を取り消し、自動復帰または選択解除で撮影できる", async ({ page }) => {
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeEnabled({ timeout: 15000 });
+    await page.getByRole("button", { name: "そばっち", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "少し離れる" })).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => (window as unknown as { layoutTestWorker: Worker }).layoutTestWorker.postMessage({ type: "resize-fixture" }));
+    await page.getByRole("button", { name: "10秒", exact: true }).click();
+    await shutter.click();
+    const countdown = page.getByRole("status", { name: /秒後に撮影$/ });
+    await expect(countdown).toBeVisible();
+    const overlay = page.locator("video + canvas");
+    const error = page.getByRole("alert").filter({ hasText: "3D表示が中断されました" });
+    await overlay.dispatchEvent("webglcontextlost");
+    await expect(error).toBeVisible();
+    await expect(countdown).toHaveCount(0);
+    await expect(shutter).toBeDisabled();
+    await overlay.dispatchEvent("webglcontextrestored");
+    await expect(error).toHaveCount(0);
+    await expect(shutter).toBeEnabled();
+    await overlay.dispatchEvent("webglcontextlost");
+    await page.getByRole("button", { name: "キャラクターを外す" }).click();
+    await page.getByRole("button", { name: "オフ", exact: true }).click();
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("capturedModels")!))).toEqual([]);
+  });
+
+  test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {
     await page.goto("/camera");
     const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
     await expect(shutter).toBeEnabled({ timeout: 15000 });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { drawCameraFrame, getCameraFaceBounds, initializeCameraScene, disposeCameraScene } from "./cameraRendering";
 
-const rendererMethods = vi.hoisted(() => ({ setSize: vi.fn(), setPixelRatio: vi.fn(), setClearColor: vi.fn() }));
+const rendererMethods = vi.hoisted(() => ({ setSize: vi.fn(), setPixelRatio: vi.fn(), setClearColor: vi.fn(), dispose: vi.fn() }));
 vi.mock("three", async (importOriginal) => ({
   ...await importOriginal<typeof import("three")>(),
   WebGLRenderer: vi.fn(function () { return rendererMethods; }),
@@ -25,12 +25,13 @@ function frameFixture() {
     videoWidth: { value: 1280 }, videoHeight: { value: 720 },
     clientWidth: { value: 360 }, clientHeight: { value: 640 },
   });
+  const isContextLost = vi.fn(() => false);
   const params = {
     video, canvas, resize: true, mirrored: true, hasSelectedModels: true,
     overlayCanvas: document.createElement("canvas"), scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(),
-    renderer: { render: vi.fn(() => calls.push("render")) } as unknown as THREE.WebGLRenderer,
+    renderer: { render: vi.fn(() => calls.push("render")), getContext: () => ({ isContextLost }) } as unknown as THREE.WebGLRenderer,
   };
-  return { params, ctx, calls };
+  return { params, ctx, calls, isContextLost };
 }
 
 describe("撮影用の描画処理", () => {
@@ -57,6 +58,15 @@ describe("撮影用の描画処理", () => {
     drawCameraFrame({ ...params, resize: false, hasSelectedModels: false });
     expect([params.canvas.width, params.canvas.height]).toEqual([640, 360]);
     expect(ctx.drawImage.mock.calls.at(-1)).toEqual([params.video, 0, 0, 1280, 720, 0, 0, 640, 360]);
+  });
+
+  it("モデル選択時に描画器がない場合や描画中にWebGLが停止した場合は合成に失敗する", () => {
+    const { params, ctx, isContextLost } = frameFixture();
+    expect(() => drawCameraFrame({ ...params, renderer: null })).toThrow("3D overlay unavailable");
+    isContextLost.mockReturnValue(true);
+    expect(() => drawCameraFrame(params)).toThrow("3D context lost");
+    expect(ctx.drawImage).not.toHaveBeenCalledWith(params.overlayCanvas, 0, 0, params.canvas.width, params.canvas.height);
+    expect(() => drawCameraFrame({ ...params, renderer: null, hasSelectedModels: false })).not.toThrow();
   });
 
   it("使える映像や描画先がない場合は保存用の描画を進めない", () => {
@@ -89,6 +99,29 @@ describe("撮影用の描画処理", () => {
     expect(scene?.children).toHaveLength(2);
     expect(rendererMethods.setSize).toHaveBeenCalledWith(640, 480, false);
     expect(refs.cameraRef.current?.position.z).toBe(5);
+  });
+
+  it.each(["生成", "サイズ設定"])("描画器の%sに失敗しても不完全な参照を残さず再試行できる", (step) => {
+    const refs = {
+      overlayCanvasRef: { current: document.createElement("canvas") },
+      sceneRef: { current: null as THREE.Scene | null },
+      cameraRef: { current: null as THREE.PerspectiveCamera | null },
+      rendererRef: { current: null as THREE.WebGLRenderer | null },
+    };
+    if (step === "生成") {
+      vi.mocked(THREE.WebGLRenderer).mockImplementationOnce(function () { throw new Error("WebGL unavailable"); });
+    } else {
+      rendererMethods.setSize.mockImplementationOnce(() => { throw new Error("WebGL unavailable"); });
+    }
+    expect(() => initializeCameraScene(refs)).toThrow("WebGL unavailable");
+    expect(refs.sceneRef.current).toBeNull();
+    expect(refs.cameraRef.current).toBeNull();
+    expect(refs.rendererRef.current).toBeNull();
+    expect(rendererMethods.dispose).toHaveBeenCalledTimes(step === "生成" ? 0 : 1);
+    initializeCameraScene(refs);
+    expect(refs.sceneRef.current?.children).toHaveLength(2);
+    expect(refs.cameraRef.current?.position.z).toBe(5);
+    expect(refs.rendererRef.current).toBe(rendererMethods);
   });
 
   it("終了時点の資源をシーン・描画器・コンテキストの順で解放する", () => {

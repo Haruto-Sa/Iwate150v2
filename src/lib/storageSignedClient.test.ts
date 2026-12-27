@@ -68,3 +68,54 @@ it("signedモードでも同梱の日本語画像は原名・hex・自Storageの
   expect(signing.from).not.toHaveBeenCalled();
   expect(signing.sign).not.toHaveBeenCalled();
 });
+
+it.each([
+  "https://foreign.example/storage/v1/object/public/browser-bucket/images/a.jpg",
+  "https://storage.example:8443/storage/v1/object/public/browser-bucket/images/a.jpg",
+  "https://storage.example/storage/v1/object/public/other/images/a.jpg",
+  "https://storage.example/storage/v1/object/public/browser-bucket/documents/a.jpg",
+  "https://fixture@storage.example/storage/v1/object/public/browser-bucket/images/a.jpg",
+  "https://fixture:dummy@storage.example/storage/v1/object/public/browser-bucket/images/a.jpg",
+  "https://storage.example/preview?url=https://storage.example/storage/v1/object/public/browser-bucket/images/a.jpg",
+])("ブラウザーで署名対象外のURLはそのまま返す (%s)", async url => {
+  const { resolveClientStorageUrl } = await import("./storageSignedClient");
+  expect(await resolveClientStorageUrl(url, "image")).toBe(url);
+  expect(signing.from).not.toHaveBeenCalled();
+  await resolveClientStorageUrl("images/a.jpg", "image");
+  expect(await resolveClientStorageUrl(url, "image")).toBe(url);
+  expect(signing.sign).toHaveBeenCalledTimes(1);
+});
+
+it.each(["images/./a.jpg", "/images/../a.jpg", "models/%2e%2e/a.obj"])("相対パスのドット区間を署名しない (%s)", async path => {
+  const { resolveClientSignedStorageUrl } = await import("./storageSignedClient");
+  expect(await resolveClientSignedStorageUrl(path)).toBe(null);
+  expect(signing.from).not.toHaveBeenCalled();
+});
+
+it("モデルの相対パスと公開URLを同じキーで署名する", async () => {
+  const { resolveClientSignedStorageUrl } = await import("./storageSignedClient");
+  const url = "https://storage.example/storage/v1/object/public/browser-bucket/models/a.obj?v=2#preview";
+  expect(await resolveClientSignedStorageUrl(url, "model")).toBe("https://signed.example/asset");
+  expect(await resolveClientSignedStorageUrl("/models/a.obj", "model")).toBe("https://signed.example/asset");
+  expect(signing.sign).toHaveBeenCalledExactlyOnceWith("models/a.obj", 43200);
+});
+
+it("同一origin・同一バケットの公開URLは検索条件とフラグメントを除いて署名する", async () => {
+  const { resolveClientSignedStorageUrl } = await import("./storageSignedClient");
+  const url = "https://storage.example/storage/v1/object/public/browser-bucket/images/a.jpg?v=2#preview";
+  expect(await resolveClientSignedStorageUrl(url, "image")).toBe("https://signed.example/asset");
+  expect(signing.sign).toHaveBeenCalledExactlyOnceWith("images/a.jpg", 43200);
+});
+
+it("署名成功後にタイマーが残らず20秒後も誤警告しない", async () => {
+  const { resolveClientSignedStorageUrl } = await import("./storageSignedClient");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await resolveClientSignedStorageUrl("images/a.jpg", "image")).toBe("https://signed.example/asset");
+    // localStorageの変更通知など、同一時刻のタスクを先に処理する。
+    await vi.advanceTimersByTimeAsync(0);
+    expect.soft(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(warn).not.toHaveBeenCalled();
+  } finally { warn.mockRestore(); }
+});

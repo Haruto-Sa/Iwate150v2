@@ -45,19 +45,28 @@ function isLeafletTileRequest(url: URL): boolean {
   );
 }
 
+const SIGNED_STORAGE_PATH = /^\/storage\/v1\/(?:object|render\/image)\/sign\//;
+
 /**
- * 同一originの認証API・管理画面をキャッシュ対象から除外する。
- * Cookie認証はAuthorizationヘッダーの有無では判断できないため、URLで境界を定める。
- * @param url - リクエストURL（queryは判定に影響しない）
+ * 署名付きStorage画像・同一originのAPI・管理画面を保存対象から外す。
+ * @param url - リクエストURL
  * @returns 保存・再利用してはいけないURLならtrue
- * @example isPrivateUrl(new URL("/studio/users?_rsc=example", self.location.origin));
+ * @example isPrivateUrl(new URL("/studio/events?_rsc=example", self.location.origin));
  */
 function isPrivateUrl(url: URL): boolean {
-  return url.origin === self.location.origin && (
-    url.pathname.startsWith("/api/") ||
-    url.pathname === "/studio" ||
-    url.pathname.startsWith("/studio/")
-  );
+  if (SIGNED_STORAGE_PATH.test(url.pathname)) return true;
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname === "/_next/image") {
+    // Next Image経由では署名と有効期限が元の画像URLに含まれる。
+    const source = url.searchParams.get("url");
+    if (!source) return true;
+    try {
+      return SIGNED_STORAGE_PATH.test(new URL(source, url.origin).pathname);
+    } catch {
+      return true;
+    }
+  }
+  return url.pathname.startsWith("/api/") || url.pathname === "/studio" || url.pathname.startsWith("/studio/");
 }
 
 const serwist = new Serwist({
@@ -71,7 +80,7 @@ const serwist = new Serwist({
         return request.headers.has("authorization") ||
           isPrivateUrl(url);
       },
-      handler: new NetworkOnly(),
+      handler: new NetworkOnly({ fetchOptions: { cache: "no-store" } }),
     },
     {
       matcher({ request, url }) {
@@ -130,7 +139,7 @@ const serwist = new Serwist({
   },
 });
 
-// 旧版が保存した認証API・管理画面のHTML/RSC応答を更新時に除去する。
+// 旧版が保存した署名画像・認証API・管理画面のHTML/RSC応答を更新時に除去する。
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     // 旧版が個人REST応答を含めていたキャッシュは丸ごと破棄する。

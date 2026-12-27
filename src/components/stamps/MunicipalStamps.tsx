@@ -58,6 +58,8 @@ function MunicipalCollection({ identity }: { identity: string }) {
   async function collect() {
     if (pending.current || !items) return;
     pending.current = true; setBusy(true); setError(null);
+    // 今回の操作は選択時の値を使い、次の押印では改めて同意を得る。
+    setSaveLocation(false);
     try {
       if (!navigator.geolocation) throw new Error("このブラウザでは位置情報を利用できません。");
       const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }));

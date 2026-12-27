@@ -1,3 +1,4 @@
+import type { Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import type { MunicipalStamp } from "../src/lib/types";
 test.use({ serviceWorkers: "block" });
@@ -82,20 +83,26 @@ test("市町村APIの未認証アクセスは本人記録を返さない", async
   expect(await response.json()).not.toHaveProperty("items");
 });
 
-for (const nextUser of [null, "B", "A"]) {
-  test(`タブ復帰の確認中は地点を隠し、確認後は${nextUser ?? "未ログイン"}の表示に戻る`, async ({ page }) => {
+for (const scenario of [null, "B", "A", "連続復帰"]) {
+  const repeated = scenario === "連続復帰";
+  const nextUser = repeated ? null : scenario;
+  test(`タブ復帰の確認中は地点を隠し、${repeated ? "連続復帰の" : ""}確認後は${nextUser ?? "未ログイン"}の表示に戻る`, async ({ page }) => {
     let resumed = false;
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    await page.route("**/api/auth/session", async route => {
-      if (resumed) await pending;
-      const id = resumed ? nextUser : "A";
-      await route.fulfill({ json: id ? { user: { id, role: "user" }, expires: "2099-01-01T00:00:00Z" } : null });
+    const pending: Route[] = [];
+    const privateRequests: string[] = [];
+    const session = { user: { id: "A", role: "user" }, expires: "2099-01-01T00:00:00Z" };
+    page.on("request", request => {
+      if (resumed && request.url().includes("/api/me/")) privateRequests.push(request.url());
+    });
+    await page.route("**/api/auth/session", route => {
+      if (!resumed) return route.fulfill({ json: session });
+      expect(route.request().method()).toBe("GET");
+      pending.push(route);
     });
     await page.route("**/api/me/stamps*", route => route.fulfill({ json: { items: [], nextOffset: null } }));
     await page.route("**/api/me/municipal-stamps", route => {
       const user = route.request().headers()["x-session-user"];
-      expect(user).toBe(resumed ? nextUser : "A");
+      expect(user).toBe(resumed && nextUser ? nextUser : "A");
       const municipality_code = user === "A" ? "03524" : "03201";
       return route.fulfill({ json: { items: [{ id: 1, municipality_code, collected_on: "2026-11-30", approximate_lat: 39.701, approximate_lng: 141.154 }] } });
     });
@@ -107,25 +114,39 @@ for (const nextUser of [null, "B", "A"]) {
     await expect(map).toBeVisible();
 
     resumed = true;
-    const request = page.waitForRequest(req => req.url().endsWith("/api/auth/session") && req.method() === "GET");
-    await page.evaluate(() => {
+    /** タブを隠して復帰させる。@returns 表示状態変更の完了 @example await resume(); */
+    const resume = () => page.evaluate(() => {
       for (const state of ["hidden", "visible"]) {
         Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
         Object.defineProperty(document, "hidden", { configurable: true, value: state === "hidden" });
         document.dispatchEvent(new Event("visibilitychange"));
       }
     });
-    await request;
-    try {
+    await resume();
+    await expect.poll(() => pending.length).toBe(1);
+    await expect(map).toHaveCount(0);
+    await expect(show).toHaveCount(0);
+    await expect(page.getByText("2026-11-30", { exact: true })).toHaveCount(0);
+    if (repeated) {
+      await resume();
+      const firstDone = page.waitForEvent("requestfinished", req => req === pending[0].request());
+      await pending[0].fulfill({ json: session });
+      await firstDone;
+      // 再確認を直列化する場合、2回目の照会は1回目の応答後に始まる。
+      await expect.poll(() => pending.length).toBe(2);
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(privateRequests).toEqual([]);
       await expect(map).toHaveCount(0);
       await expect(show).toHaveCount(0);
       await expect(page.getByText("2026-11-30", { exact: true })).toHaveCount(0);
-    } finally { release(); }
+    }
+    await pending.at(-1)!.fulfill({ json: nextUser ? { ...session, user: { ...session.user, id: nextUser } } : null });
 
     if (nextUser === null) await expect(page.getByRole("link", { name: "ログインして33市町村を集める" })).toBeVisible();
     else if (nextUser === "B") await expect(page.getByRole("button", { name: "盛岡市の取得地点付近を見る" })).toBeVisible();
     else await expect(show).toBeVisible();
     if (nextUser !== "A") await expect(show).toHaveCount(0);
+    if (!nextUser) expect(privateRequests).toEqual([]);
     await expect(map).toHaveCount(0);
   });
 }

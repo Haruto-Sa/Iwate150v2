@@ -20,6 +20,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        # 通信が止まった fetch をジョブの期限前に終了し、checkout の再試行に戻す。
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.4

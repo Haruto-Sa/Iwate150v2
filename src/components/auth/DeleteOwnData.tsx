@@ -24,7 +24,7 @@ export function DeleteOwnData() {
  * @returns 削除・失敗時の再試行操作
  * @example <DeleteDataForm identity="oauth:google:123" signOut={signOut} />
  */
-function DeleteDataForm({ identity, signOut }: { identity: string; signOut: () => Promise<void> }) {
+function DeleteDataForm({ identity, signOut }: { identity: string; signOut: (reason: "after-deletion") => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +63,7 @@ function DeleteDataForm({ identity, signOut }: { identity: string; signOut: () =
         if (!active.current) return;
         setDeleted(true);
       }
-      if (active.current) await signOut();
+      if (active.current) await signOut("after-deletion");
     } catch {
       if (active.current) setError(deletionConfirmed
         ? "データは削除しました。ログアウトを再試行してください。"

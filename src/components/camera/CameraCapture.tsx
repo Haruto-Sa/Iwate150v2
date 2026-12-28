@@ -226,6 +226,25 @@ export function CameraCapture() {
   }, [cancelRecording]);
 
   /**
+   * 中断前の起動・推論結果を無効にし、すぐに再試行できるようにする。
+   * @returns なし
+   * @example interruptCamera();
+   */
+  const interruptCamera = useCallback(() => {
+    startAttemptRef.current++;
+    startInProgressRef.current = false;
+    cancelCapture();
+    stopStream();
+    const tracker = faceMeshRef.current;
+    if (tracker) {
+      faceMeshRef.current = null;
+      forgetFailedFaceMeshInstance(tracker);
+      void tracker.close();
+    }
+    setStatus("denied");
+  }, [cancelCapture, stopStream]);
+
+  /**
    * 指定した facingMode でカメラ起動を行う。
    *
    * @param targetFacingMode - 起動したい facingMode。省略時は最後に要求した向き
@@ -267,8 +286,9 @@ export function CameraCapture() {
       const activeCamera = createCameraStream(videoRef.current, {
         facingMode: targetFacingMode,
         onError: () => {
+          if (unmountedRef.current || attempt !== startAttemptRef.current) return;
+          interruptCamera();
           setErrorMessage("カメラの処理を続けられませんでした。もう一度お試しください。");
-          setStatus("denied");
         },
         onFrame: async () => {
           try {
@@ -355,8 +375,9 @@ export function CameraCapture() {
           faceMeshRef.current = faceMesh;
           markCameraTiming("face:ready");
         } catch (error) {
+          if (unmountedRef.current || attempt !== startAttemptRef.current) return;
           if (!isFaceMeshModuleArgumentsError(error)) {
-            if (!unmountedRef.current && attempt === startAttemptRef.current) setFaceError(true);
+            setFaceError(true);
             return;
           }
           try {
@@ -401,7 +422,7 @@ export function CameraCapture() {
         startInProgressRef.current = false;
       }
     }
-  }, [initThreeScene, stopStream]);
+  }, [initThreeScene, interruptCamera, stopStream]);
 
   /**
    * 内カメと外カメを切り替える。
@@ -433,20 +454,21 @@ export function CameraCapture() {
      * @example track.addEventListener("ended", onUnavailable);
      */
     function onUnavailable() {
-      cancelCapture();
-      stopStream();
+      if (videoRef.current?.srcObject !== stream) return;
+      interruptCamera();
       setErrorMessage("カメラが停止しました。もう一度お試しください。");
-      setStatus("denied");
     }
     tracks.forEach((track) => {
       track.addEventListener("ended", onUnavailable);
       track.addEventListener("mute", onUnavailable);
     });
+    // 再生開始からリスナー登録までに中断し、復帰していない場合も扱う。
+    if (tracks.some(track => track.readyState === "ended" || track.muted)) onUnavailable();
     return () => tracks.forEach((track) => {
       track.removeEventListener("ended", onUnavailable);
       track.removeEventListener("mute", onUnavailable);
     });
-  }, [status, stopStream, cancelCapture]);
+  }, [status, interruptCamera]);
 
   useEffect(() => {
     let suspended = false;
@@ -454,18 +476,7 @@ export function CameraCapture() {
     function suspend() {
       if (!cameraStreamRef.current) return;
       suspended = true;
-      startAttemptRef.current++;
-      startInProgressRef.current = false;
-      cancelCapture();
-      stopStream();
-      // 中断前の推論が遅れて失敗しても、復帰後の共有検出器に持ち越さない。
-      const tracker = faceMeshRef.current;
-      if (tracker) {
-        faceMeshRef.current = null;
-        forgetFailedFaceMeshInstance(tracker);
-        void tracker.close();
-      }
-      setStatus("denied");
+      interruptCamera();
     }
     /** 撮影中だった画面だけ再開する。@returns なし @example resume(); */
     function resume() {
@@ -487,7 +498,7 @@ export function CameraCapture() {
       window.removeEventListener("pageshow", resume);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [cancelCapture, stopStream]);
+  }, [interruptCamera]);
 
   // Auto start camera on mount
   useEffect(() => {

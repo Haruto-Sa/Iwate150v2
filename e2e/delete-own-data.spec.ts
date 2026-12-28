@@ -98,3 +98,57 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
   await expect(page.getByText("0 / 33市町村", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /の取得地点付近を見る/ })).toHaveCount(0);
 });
+
+test("削除後にログアウトが503で本人セッションが残ったら、削除せずログアウトのみ再試行する", async ({ page }) => {
+  const calls: string[] = [];
+  const allowNull = Promise.withResolvers<void>();
+  let signedOut = false;
+  let confirming = false;
+  await page.route("**/api/auth/session", async route => {
+    if (signedOut) {
+      confirming = true;
+      await allowNull.promise;
+    }
+    await route.fulfill({ json: signedOut ? null : {
+      user: { id: "traveler-A", role: "user" }, expires: "2099-01-01T00:00:00Z",
+    } });
+  });
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "test-only" } }));
+  await page.route("**/api/me", route => {
+    expect(route.request().method()).toBe("DELETE");
+    expect(route.request().headers()["x-session-user"]).toBe("traveler-A");
+    expect(route.request().postDataJSON()).toEqual({ confirmation: "delete" });
+    calls.push("DELETE");
+    return route.fulfill({ json: { success: true } });
+  });
+  await page.route("**/api/auth/signout", route => {
+    expect(route.request().method()).toBe("POST");
+    signedOut = calls.includes("signout");
+    calls.push("signout");
+    return route.fulfill(signedOut
+      ? { json: { url: "/account" } }
+      : { status: 503, json: { error: "unavailable" } });
+  });
+  await page.goto("/account");
+  const main = page.getByRole("main");
+  const login = main.getByRole("link", { name: "ログイン", exact: true });
+  const remove = main.getByRole("button", { name: "削除してログアウト" });
+  const retry = main.getByRole("button", { name: "ログアウトを再試行" });
+  page.once("dialog", dialog => dialog.accept());
+  await remove.click();
+  await expect(main.getByRole("alert")).toContainText("データは削除しました。");
+  await expect(retry).toBeEnabled();
+  await expect(remove).toHaveCount(0);
+  await expect(login).toHaveCount(0);
+  expect(calls).toEqual(["DELETE", "signout"]);
+  try {
+    await retry.click();
+    await expect.poll(() => confirming).toBe(true);
+    await expect(login).toHaveCount(0);
+  } finally {
+    allowNull.resolve();
+  }
+  await expect(login).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  expect(calls).toEqual(["DELETE", "signout", "signout"]);
+});

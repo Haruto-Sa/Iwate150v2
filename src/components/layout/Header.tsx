@@ -60,7 +60,7 @@ export function Header() {
 
   return (
     <header lang={language} className="@container glass-nav sticky top-0 z-[1200] border-b">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[1300] focus:rounded-lg focus:bg-app-surface focus:p-3">{messages.skipContent}</a>
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(1rem+env(safe-area-inset-top,0px))] focus:z-[1300] focus:rounded-lg focus:bg-app-surface focus:p-3">{messages.skipContent}</a>
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 @max-[22rem]:gap-2 @max-[22rem]:px-2">
         <Link href="/" className="group flex min-w-0 items-center gap-3 text-app-ink-strong">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-800 text-white">

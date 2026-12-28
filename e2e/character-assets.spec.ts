@@ -142,6 +142,56 @@ async function readViewerFrame(page: Page) {
     })));
 }
 
+/**
+ * ボタン表示と、描画済みモデルの連続フレームの変化が一致することを確認する。
+ * @param page - キャラクター画面
+ * @param rotating - 回転中ならtrue
+ * @returns 比較元のフレームの指紋
+ * @example await expectViewerRotation(page, false);
+ */
+async function expectViewerRotation(page: Page, rotating: boolean) {
+  // ボタンはSSR時点で表示されるため、WebGLの初期化とモデルの読み込みを先に待つ。
+  await expect(page.locator("canvas")).toHaveCount(1, { timeout: 15000 });
+  await expect(page.getByText("3Dモデルを読み込み中...", { exact: true })).toHaveCount(0, { timeout: 15000 });
+  await expect(page.getByRole("button", { name: rotating ? "停止" : "回転", exact: true })).toBeVisible();
+  await expect.poll(async () => (await readViewerFrame(page)).painted, { timeout: 15000 }).toBeGreaterThan(0.01);
+  const initial = await readViewerFrame(page);
+  if (rotating) {
+    await expect.poll(async () => (await readViewerFrame(page)).fingerprint).not.toBe(initial.fingerprint);
+  } else {
+    for (let frame = 0; frame < 3; frame++) expect((await readViewerFrame(page)).fingerprint).toBe(initial.fingerprint);
+  }
+  return initial.fingerprint;
+}
+
+test("動きを減らす設定では初回とモデル変更時に静止し、手動で回転・停止できる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/character");
+  const initial = await expectViewerRotation(page, false);
+  await page.getByRole("button", { name: "回転", exact: true }).click();
+  await expectViewerRotation(page, true);
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await expectViewerRotation(page, false);
+  await page.getByRole("button", { name: "回転", exact: true }).click();
+  await expectViewerRotation(page, true);
+  await Promise.all([
+    page.waitForEvent("console", async message => message.text().startsWith("[CharacterViewer] candidate load succeeded")
+      && (await message.args()[1]?.jsonValue())?.characterId === "karin"),
+    page.getByRole("button", { name: "カリンちゃん 遠野", exact: true }).click(),
+  ]);
+  expect(await expectViewerRotation(page, false)).not.toBe(initial);
+});
+
+test("閲覧中に動きを減らす設定に変えると自動回転が止まり、設定を戻しても再開しない", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/character");
+  await expectViewerRotation(page, true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const stopped = await expectViewerRotation(page, false);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  expect(await expectViewerRotation(page, false)).toBe(stopped);
+});
+
 test("全5モデルを表示し拡大・縮小・回転・リセットできる", async ({ page }, info) => {
   test.setTimeout(120_000);
   const loaded = new Map<string, string>();

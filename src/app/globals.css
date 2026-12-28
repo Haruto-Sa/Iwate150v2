@@ -123,6 +123,15 @@ button {
 .leaflet-marker-icon:focus-visible {
   z-index: 2147483647 !important;
 }
+/* タイルの色やLeafletのCSS読込順に左右されず、出典を読めるようにする。 */
+:root .leaflet-container .leaflet-control-attribution {
+  background-color: var(--app-surface);
+  color: var(--app-ink);
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--app-info);
+  text-decoration: underline;
+}
 button,
 a,
 input,

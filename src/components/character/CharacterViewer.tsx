@@ -272,6 +272,22 @@ export const CharacterViewer = forwardRef<CharacterViewerHandle, Props>(function
     const controls = createViewerControls(camera, renderer.domElement);
     controlsInstanceRef.current = controls;
 
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    /**
+     * 設定を戻しても停止した回転は利用者が再開するまで維持する。
+     * @returns なし
+     * @example applyMotionPreference();
+     */
+    function applyMotionPreference() {
+      controls.enableDamping = !reducedMotion.matches;
+      if (reducedMotion.matches) {
+        rotatingRef.current = false;
+        setIsRotating(false);
+      }
+    }
+    applyMotionPreference();
+    reducedMotion.addEventListener("change", applyMotionPreference);
+
     let cancelled = false;
     let postLoadRefitFrame = 0;
 
@@ -324,6 +340,7 @@ export const CharacterViewer = forwardRef<CharacterViewerHandle, Props>(function
 
     return () => {
       cancelled = true;
+      reducedMotion.removeEventListener("change", applyMotionPreference);
       stopResize();
       cancelAnimationFrame(postLoadRefitFrame);
       stopAnimation();

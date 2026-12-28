@@ -97,7 +97,7 @@
   --color-emerald-950: #172f26;
 }
 html {
-  scroll-padding-top: 6rem;
+  scroll-padding-top: calc(6rem + env(safe-area-inset-top, 0px));
   scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 body {
@@ -151,6 +151,22 @@ textarea {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
+}
+/* viewport-fit=cover。固定ナビと最前面のダイアログは body の余白を継承しない。 */
+body,
+.pb-safe,
+dialog.fixed {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+header.sticky {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+dialog.m-auto {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  width: calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
 }
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);

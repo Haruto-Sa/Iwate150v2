@@ -239,11 +239,11 @@ function AuthSessionBridge({ children }: { children: ReactNode }) {
     </div>
   );
   // Studio のサーバー描画と削除済みのフォームを再表示しない。撮影・編集中の画面は保持する。
-  if (notice && (logout.studio || logout.deleted)) return <main className="mx-auto max-w-md p-6">{notice}</main>;
+  if (notice && (logout.studio || logout.deleted)) return <main className="mx-auto max-w-md p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))]">{notice}</main>;
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {notice && <div className="fixed inset-x-4 top-4 z-[1500] mx-auto max-w-md">{notice}</div>}
+      {notice && <div className="fixed inset-x-4 top-[calc(1rem+env(safe-area-inset-top,0px))] z-[1500] mx-auto max-w-md">{notice}</div>}
     </AuthContext.Provider>
   );
 }

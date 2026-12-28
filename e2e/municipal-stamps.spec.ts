@@ -162,3 +162,70 @@ for (const scenario of [null, "B", "A", "連続復帰"]) {
     await expect(map).toHaveCount(0);
   });
 }
+
+for (const [failure, guidance] of [
+  ["拒否", "位置情報の利用を許可"],
+  ["タイムアウト", "時間内"],
+  ["低精度", "位置精度"],
+  [400, "市町村の境界"],
+  [401, "ログイン"],
+  [409, "ログイン"],
+  [503, "保存結果を確認できません"],
+] as const) {
+  test(`市町村スタンプの失敗（${failure}）に応じて案内し、地点保存の同意を持ち越さない`, async ({ page, baseURL }) => {
+    const consent: boolean[] = [];
+    await page.route("**/*", route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort());
+    await page.route("**/api/auth/session", route => route.fulfill({ json: { user: { id: "A", role: "user" }, expires: "2099-01-01" } }));
+    await page.route("**/api/me/stamps*", route => route.fulfill({ json: { items: [], nextOffset: null } }));
+    await page.route("**/api/me/municipal-stamps", route => {
+      const request = route.request();
+      if (request.method() === "GET") return route.fulfill({ json: { items: [] } });
+      expect(request.method()).toBe("POST");
+      expect(request.headers()["x-session-user"]).toBe("A");
+      consent.push(request.postDataJSON().saveLocation);
+      if (typeof failure === "number" && consent.length === 1) {
+        return route.fulfill({ status: failure, json: { error: "RAW_SERVER_ERROR" } });
+      }
+      return route.fulfill({ json: { item: {
+        id: 1, municipality_code: "03201", collected_on: "2026-12-28", approximate_lat: null, approximate_lng: null,
+      } } });
+    });
+    await page.addInitScript(reason => {
+      let first = true;
+      Object.defineProperty(navigator, "geolocation", { value: {
+        getCurrentPosition(success: PositionCallback, reject: PositionErrorCallback) {
+          const initial = first;
+          first = false;
+          if (initial && (reason === "拒否" || reason === "タイムアウト")) {
+            reject({ code: reason === "拒否" ? 1 : 3, message: "RAW_GPS_ERROR" } as GeolocationPositionError);
+            return;
+          }
+          const accuracy = initial && reason === "低精度" ? 101 : 10;
+          success({ coords: { latitude: 39.7, longitude: 141.15, accuracy }, timestamp: Date.now() } as GeolocationPosition);
+        },
+      } });
+    }, failure);
+    await page.goto("/stamps");
+    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: "市町村スタンプ", exact: true }) });
+    const check = section.getByRole("checkbox");
+    const collect = section.getByRole("button", { name: "現在地の市町村スタンプを押す" });
+    const alert = section.getByRole("alert");
+    await expect(section.getByText("0 / 33市町村", { exact: true })).toBeVisible();
+    await expect(collect).toBeEnabled();
+    await expect(check).not.toBeChecked();
+    await check.check();
+    await expect(check).toBeChecked();
+    await collect.click();
+    await expect(alert).toBeVisible();
+    expect.soft(await alert.innerText()).toContain(guidance);
+    await expect(page.locator("body")).not.toContainText(/RAW_(SERVER|GPS)_ERROR/);
+    await expect(section.getByText("0 / 33市町村", { exact: true })).toBeVisible();
+    await expect(check).not.toBeChecked();
+    const sent = typeof failure === "number" ? [true] : [];
+    expect(consent).toEqual(sent);
+    await collect.click();
+    await expect(section.getByText("1 / 33市町村", { exact: true })).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    expect(consent).toEqual([...sent, false]);
+  });
+}

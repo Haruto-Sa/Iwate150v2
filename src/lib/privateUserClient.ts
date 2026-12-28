@@ -25,7 +25,7 @@ async function requestPrivateData<T>(path: string, identity: string, method = "G
     headers: { "Content-Type": "application/json", "X-Session-User": identity },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  if (!response.ok) throw new Error("保存サービスに接続できません。再読み込みしてお試しください。");
+  if (!response.ok) throw new Error("保存サービスに接続できません。再読み込みしてお試しください。", { cause: response.status });
   const result = await response.json();
   if (method === "DELETE" && result?.success !== true) throw new Error("削除結果を確認できません。再試行してください。");
   return result as T;

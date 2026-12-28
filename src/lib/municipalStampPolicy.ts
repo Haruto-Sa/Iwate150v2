@@ -1,5 +1,6 @@
 import { ApiError } from "./apiGuards";
 import type { MunicipalityLocation } from "./municipalBoundaries";
+import { isFreshMunicipalFix, isMunicipalAccuracy, isStampLocation } from "./stampProgress";
 
 /**
  * 測位の鮮度・精度を検証する。位置は戻り値以外へ記録しない。
@@ -9,10 +10,8 @@ import type { MunicipalityLocation } from "./municipalBoundaries";
  */
 export function validateMunicipalFix(body: Record<string, unknown>, now: number) {
   const { lat, lng, accuracy, timestamp, saveLocation } = body;
-  if (typeof lat !== "number" || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
-      typeof lng !== "number" || !Number.isFinite(lng) || Math.abs(lng) > 180 ||
-      typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 100 ||
-      typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp > now + 5000 || now - timestamp > 60000 ||
+  if (typeof lat !== "number" || typeof lng !== "number" || !isStampLocation({ lat, lng }) ||
+      !isMunicipalAccuracy(accuracy) || !isFreshMunicipalFix(timestamp, now) ||
       typeof saveLocation !== "boolean") throw new ApiError(400, "新しい位置を十分な精度で取得してください。");
   return { lat, lng, accuracy, saveLocation };
 }

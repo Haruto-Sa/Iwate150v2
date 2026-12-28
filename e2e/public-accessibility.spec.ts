@@ -1,8 +1,49 @@
 import axe from "axe-core";
+import type { Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
 
 const routes = ["/", "/search", "/map", "/camera", "/camera/edit", "/character", "/stamps", "/favorites", "/spots/1", "/login", "/ar", "/offline", "/missing-page"];
+
+/**
+ * 地図タイルの明暗に左右されず、出典の両リンクを読めることを確認する。
+ * @param page - 地図を含む公開ページ
+ * @returns リンクと背景・文字色の検査完了
+ * @example await checkAttribution(page);
+ */
+async function checkAttribution(page: Page) {
+  const credit = page.locator(".leaflet-control-attribution");
+  const leaflet = credit.getByRole("link", { name: "Leaflet", exact: true });
+  const osm = credit.getByRole("link", { name: "OpenStreetMap", exact: true });
+  await expect(leaflet).toBeVisible();
+  await expect(osm).toBeVisible();
+  await expect(leaflet).toHaveAttribute("href", /^https:\/\/leafletjs\.com\/?$/);
+  await expect(osm).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+  for (const link of [leaflet, osm]) {
+    const { alpha, ratio } = await link.evaluate(el => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d")!;
+      const bg = getComputedStyle(el.closest(".leaflet-control-attribution")!).backgroundColor;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 1, 1);
+      const alpha = ctx.getImageData(0, 0, 1, 1).data[3];
+      const style = getComputedStyle(el);
+      const luminance = [style.backgroundColor, style.color].map(color => {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, value => {
+          const c = value / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return r * 0.2126 + g * 0.7152 + b * 0.0722;
+      });
+      return { alpha, ratio: (Math.max(...luminance) + 0.05) / (Math.min(...luminance) + 0.05) };
+    });
+    expect.soft(alpha, await link.innerText()).toBe(255);
+    expect.soft(ratio, await link.innerText()).toBeGreaterThanOrEqual(4.5);
+  }
+}
 
 for (const theme of ["light", "dark"] as const) {
   for (const route of routes) {
@@ -20,6 +61,9 @@ for (const theme of ["light", "dark"] as const) {
       if (["/spots/1", "/stamps"].includes(route)) {
         await expect(page.getByTitle(route === "/stamps" ? "龍泉洞（対象スポット）" : "盛岡城跡公園", { exact: true })).toBeVisible();
       }
+      // ホームの会期はサーバーが判定する。開催予定がない場合は地図を表示しない。
+      const hasVenue = route === "/" && await page.locator('li[id^="home-event-"]').getByRole("link", { name: "公式情報" }).count() > 0;
+      if (hasVenue || ["/map", "/stamps", "/spots/1"].includes(route)) await checkAttribution(page);
       if (route === "/spots/1") {
         const share = page.getByRole("link", { name: "LINE でシェア", exact: true });
         await share.evaluate(element => element.scrollIntoView({ block: "center" }));

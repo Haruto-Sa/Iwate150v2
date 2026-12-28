@@ -240,6 +240,76 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
 test.describe("モデルの通信障害", () => {
   // 通常の撮影/PWAはSW有効。HTTP障害注入のみSW非対応環境で検証する。
   test.use({ serviceWorkers: "block" });
+  test("再生直後のリスナー登録前に映像がmuteされても再試行できる", async ({ page }) => {
+    await page.addInitScript(() => {
+      Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
+      const play = HTMLMediaElement.prototype.play;
+      // 初回の再生完了とReactのリスナー登録の間に、映像が中断するケースを再現する。
+      HTMLMediaElement.prototype.play = async function () {
+        await play.call(this);
+        if (!(this.srcObject instanceof MediaStream)) return;
+        HTMLMediaElement.prototype.play = play;
+        const track = this.srcObject.getVideoTracks()[0];
+        Object.defineProperty(track, "muted", { value: true });
+        track.dispatchEvent(new Event("mute"));
+      };
+    });
+    await page.goto("/camera");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("カメラが停止しました", { timeout: 15000 });
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeDisabled();
+    await page.getByRole("button", { name: "もう一度試す", exact: true }).click();
+    await expect(shutter).toBeEnabled();
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+  });
+
+  for (const [event, recording] of [["ended", false], ["mute", false], ["ended", true]] as const) {
+    test(`顔検出の準備中に映像が${event}になっても${recording ? "未完成の動画を破棄して再録画" : "すぐ再試行して写真撮影"}できる`, async ({ page }, testInfo) => {
+      await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
+      // 最初のWorkerだけreadyを保留し、20秒の初期化期限より先に再試行する。
+      await page.route("**/mediapipe/face_mesh/worker.js", route => route.fulfill({
+        contentType: "application/javascript", body: "self.onmessage = () => {};",
+      }), { times: 1 });
+      await page.goto("/camera");
+      const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+      const record = page.getByRole("button", { name: "録画を開始", exact: true });
+      await expect(shutter).toBeEnabled({ timeout: 15000 });
+      await page.waitForFunction(() => performance.getEntriesByName("iwate-camera:face:initialize:start").length > 0);
+      if (recording) {
+        await requireRecordingSupport(page, testInfo);
+        await page.getByRole("button", { name: "動画", exact: true }).click();
+        await record.click();
+        await expect(page.getByRole("status").filter({ hasText: "1秒 / 10秒" })).toBeVisible();
+      }
+      expect(await page.evaluate(() => performance.getEntriesByName("iwate-camera:face:initialize:end"))).toHaveLength(0);
+      const video = page.locator("video");
+      const original = await video.evaluateHandle(element => ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]);
+      await original.evaluate((track, event) => {
+        if (event === "ended") track.stop();
+        track.dispatchEvent(new Event(event));
+      }, event);
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("カメラが停止しました");
+      expect(await original.evaluate(track => track.readyState)).toBe("ended");
+      await page.getByRole("button", { name: "もう一度試す", exact: true }).click();
+      await expect(recording ? record : shutter).toBeEnabled({ timeout: 5000 });
+      expect(await video.evaluate((element, old) => {
+        const track = ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0];
+        return track !== old && track.readyState === "live";
+      }, original)).toBe(true);
+      if (recording) {
+        await expect(page.getByLabel("撮影した動画", { exact: true })).toHaveCount(0);
+        await record.click();
+        await expect(page.getByRole("button", { name: "録画を停止", exact: true })).toBeEnabled();
+      } else {
+        await shutter.click();
+        await expect(page).toHaveURL(/\/camera\/edit$/);
+        await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+      }
+    });
+  }
+
   test("WorkerでWebGLを使えない場合も既存の顔検出で撮影できる", async ({ page }) => {
     test.setTimeout(45000);
     await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });

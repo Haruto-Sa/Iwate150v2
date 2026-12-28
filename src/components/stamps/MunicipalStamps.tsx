@@ -6,10 +6,40 @@ import { useAuthSession } from "@/components/auth/SessionProvider";
 import { Button } from "@/components/ui/Button";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { collectMunicipalStamp, deleteMunicipalStamp, fetchMunicipalStamps } from "@/lib/privateUserClient";
+import { isFreshMunicipalFix, isMunicipalAccuracy, isStampLocation } from "@/lib/stampProgress";
 import type { MunicipalStamp } from "@/lib/types";
 import manifest from "../../../data/municipalities/manifest.json";
 
 const RecordMap = dynamic(() => import("./MunicipalStampMap").then(module => module.MunicipalStampMap), { ssr: false });
+
+/**
+ * 許可待ちも含めて測位を打ち切る。期限後のコールバックからは保存しない。
+ * @returns 測位結果または固定の案内文
+ * @example const result = await locateMunicipalStamp();
+ */
+async function locateMunicipalStamp(): Promise<GeolocationPosition | string> {
+  if (!navigator.geolocation) return "このブラウザでは位置情報を利用できません。";
+  let timer: number | undefined;
+  try {
+    const fix = await new Promise<GeolocationPosition>((resolve, reject) => {
+      timer = window.setTimeout(() => reject({ code: 3 }), 15_000);
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 });
+    });
+    const { latitude: lat, longitude: lng, accuracy } = fix.coords;
+    if (!isMunicipalAccuracy(accuracy)) return "位置精度が不足しています。屋外で再試行してください。";
+    if (!isStampLocation({ lat, lng }) || !isFreshMunicipalFix(fix.timestamp, Date.now())) {
+      return "現在地を確認できませんでした。位置情報を取得し直してください。";
+    }
+    return fix;
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    if (code === 1) return "現在地を取得できませんでした。位置情報の利用を許可してください。";
+    if (code === 3) return "時間内に現在地を取得できませんでした。もう一度お試しください。";
+    return "現在地を取得できませんでした。電波の届く場所で再試行してください。";
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 /** @returns 認証した本人だけの市町村収集UI @example <MunicipalStamps /> */
 export function MunicipalStamps() {
@@ -62,14 +92,17 @@ function MunicipalCollection({ identity }: { identity: string }) {
     // 今回の操作は選択時の値を使い、次の押印では改めて同意を得る。
     setSaveLocation(false);
     try {
-      if (!navigator.geolocation) throw new Error("このブラウザでは位置情報を利用できません。");
-      const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }));
+      const position = await locateMunicipalStamp();
       if (!active.current) return;
-      if (position.coords.accuracy > 100) throw new Error("位置精度が不足しています。屋外で再試行してください。");
+      if (typeof position === "string") return setError(position);
       const item = await collectMunicipalStamp(identity, position, saveLocation);
       if (active.current) setItems(current => [...(current ?? []).filter(row => row.municipality_code !== item.municipality_code), item]);
-    } catch {
-      if (active.current) setError("取得できませんでした。位置情報を許可し、岩手県内の境界から離れた場所で再試行してください。保存サービスの接続も確認してください。");
+    } catch (error) {
+      if (!active.current) return;
+      const status = error instanceof Error ? error.cause : null;
+      if (status === 400) setError("端末の時刻を確認し、岩手県内で市町村の境界から離れて現在地を取得し直してください。");
+      else if (status === 401 || status === 409) setError("ページを再読み込みして、ログイン状態を確認してください。");
+      else setError("保存結果を確認できません。市町村の記録を再読み込みしてください。");
     } finally { pending.current = false; if (active.current) setBusy(false); }
   }
   /** @param code - 削除する自治体 @returns 削除確認の完了 @example await remove("03201"); */

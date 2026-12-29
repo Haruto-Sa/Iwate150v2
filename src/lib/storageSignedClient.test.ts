@@ -62,11 +62,21 @@ it("signedモードでも同梱の日本語画像は原名・hex・自Storageの
     hex,
     `https://storage.example/storage/v1/object/public/browser-bucket/${hex}`,
     `https://storage.example/storage/v1/object/sign/browser-bucket/${hex}?token=test`,
+    `images/thumb/spots/${name}`,
+    `/images/thumb/spots/${encodeURIComponent(name)}`,
+    `https://storage.example/storage/v1/object/public/browser-bucket/${hex.replace("images/", "images/thumb/")}`,
   ];
   const urls = await resolveClientStorageUrls(paths, "image");
   for (const path of paths) expect(urls.get(path)).toBe(`/images/spots/${encodeURIComponent(name)}`);
   expect(signing.from).not.toHaveBeenCalled();
   expect(signing.sign).not.toHaveBeenCalled();
+});
+
+it("同梱されていないサムネイルは別名のまま署名を要求する", async () => {
+  const { resolveClientStorageUrl } = await import("./storageSignedClient");
+  const path = "images/thumb/spots/remote-only.jpg";
+  expect(await resolveClientStorageUrl(path, "image")).toBe("https://signed.example/asset");
+  expect(signing.sign).toHaveBeenCalledExactlyOnceWith(path, 43200);
 });
 
 it.each([

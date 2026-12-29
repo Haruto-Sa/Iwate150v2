@@ -58,7 +58,18 @@ jobs:
       image: ${{ needs.playwright-image.outputs.image }}
       options: --ipc=host
     steps:
+      # 低速検知でも止まらない fetch を打ち切り、失敗時だけ同じコミットを再取得する。
       - uses: actions/checkout@v7
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+      - name: Retry checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v7
+        timeout-minutes: 3
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1024"
           GIT_HTTP_LOW_SPEED_TIME: "60"

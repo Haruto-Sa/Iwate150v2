@@ -1,8 +1,11 @@
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { browserSessionId } from "./browserSessionId";
+const expires = "2099-01-01T00:00:00.000Z";
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ identity: "oauth:google:A" as string | null, unavailable: false, failure: false, nullRows: false }));
-vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: state.identity } } : null }));
+const state = vi.hoisted(() => ({ expires: "", identity: "oauth:google:A" as string | null, unavailable: false, failure: false, nullRows: false }));
+vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: state.identity }, expires: state.expires } : null }));
 const records: Record<string, Record<string, unknown>[]> = {
   users: [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }],
   favorites: [], stamps: [], municipal_stamps: [],
@@ -54,6 +57,7 @@ function query(table: string) {
 }
 vi.mock("@/lib/authServer", () => ({ getServerAdminClient: () => state.unavailable ? null : { from: query } }));
 import { GET, PUT, POST, DELETE } from "@/app/api/me/favorites/route";
+import { GET as getImportOwner } from "@/app/api/me/favorites/import-owner/route";
 import { GET as getStamps, POST as postStamp } from "@/app/api/me/stamps/route";
 import { GET as getMunicipalStamps, POST as postMunicipalStamp, DELETE as deleteMunicipalStamp } from "@/app/api/me/municipal-stamps/route";
 import { DELETE as deleteOwnData } from "@/app/api/me/route";
@@ -61,13 +65,16 @@ import { DELETE as deleteOwnData } from "@/app/api/me/route";
 /** @param method - HTTP method @param body - 本文 @param origin - 送信元 @returns request @example request("PUT", {spotId: 3}); */
 function request(method = "GET", body?: unknown, origin = "https://app.test"): Request {
   return new Request("https://app.test/api/me/favorites", { method,
-    headers: { origin, "content-type": "application/json", "x-session-user": state.identity ?? "" },
+    headers: { origin, "content-type": "application/json", "x-session-user": state.identity ? browserSessionId(state.identity, expires) : "" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
 beforeEach(() => {
+  vi.stubEnv("AUTH_SECRET", "synthetic-test-only-secret");
+  vi.stubEnv("NEXTAUTH_SECRET", undefined);
   vi.stubEnv("AUTH_URL", undefined);
   vi.stubEnv("NEXTAUTH_URL", undefined);
+  state.expires = expires;
   state.identity = "oauth:google:A"; state.unavailable = false; state.failure = false; state.nullRows = false;
   records.users = [{ id: 1, auth_id: "oauth:google:A" }, { id: 2, auth_id: "oauth:google:B" }];
   records.favorites = [{ id: 1, user_id: 1, spot_id: 10 }, { id: 2, user_id: 2, spot_id: 20 }];
@@ -86,7 +93,7 @@ describe("本人の保存データを全削除", () => {
       const cancel = vi.fn();
       const stalled = {
         url: "https://app.test/api/me", method: "DELETE",
-        headers: new Headers({ origin: "https://app.test", "content-type": "application/json", "x-session-user": "oauth:google:A" }),
+        headers: new Headers({ origin: "https://app.test", "content-type": "application/json", "x-session-user": browserSessionId("oauth:google:A", expires) }),
         body: new ReadableStream<Uint8Array>({ cancel }),
       } as Request;
       const response = deleteOwnData(stalled);
@@ -160,7 +167,7 @@ describe("本人の保存データを全削除", () => {
     missingIdentity.headers.delete("x-session-user");
     expect((await deleteOwnData(missingIdentity)).status).toBe(409);
     const withQuery = new Request("https://app.test/api/me?userId=2", {
-      method: "DELETE", headers: { origin: "https://app.test", "x-session-user": "oauth:google:A", "content-type": "application/json" },
+      method: "DELETE", headers: { origin: "https://app.test", "x-session-user": browserSessionId("oauth:google:A", expires), "content-type": "application/json" },
       body: JSON.stringify({ confirmation: "delete" }),
     });
     expect((await deleteOwnData(withQuery)).status).toBe(400);
@@ -183,7 +190,10 @@ describe("本人API", () => {
     [deleteOwnData, "DELETE", { confirmation: "delete" }],
   ] as const;
 
-  it.each([null, ""])("利用者ヘッダーが%jなら本人の全操作を拒否する", async value => {
+  it.each([null, "", "生のID", "別人", "別期限"])("利用者ヘッダーが%jなら本人の全操作を拒否する", async kind => {
+    const value = kind === "生のID" ? "oauth:google:A"
+      : kind === "別人" ? browserSessionId("oauth:google:B", expires)
+      : kind === "別期限" ? browserSessionId("oauth:google:A", "2099-01-02T00:00:00.000Z") : kind;
     const before = structuredClone(records);
     for (const [handler, method, body] of operations) {
       const req = request(method, body);
@@ -300,5 +310,56 @@ describe("本人API", () => {
     expect((await PUT(request("PUT", { spotId: -1 }))).status).toBe(400);
     expect((await POST(request("POST", { spotIds: Array(101).fill(1) }))).status).toBe(400);
     expect((await POST(request("POST", { spotIds: ["x".repeat(9000)] }))).status).toBe(413);
+  });
+});
+
+describe("端末のお気に入り取り込みの所有者確認", () => {
+  const identity = "oauth:google:A";
+  const owner = createHmac("sha256", "synthetic-test-only-secret")
+    .update(`iwate150:favorite-import:v1\0${identity}`).digest("base64url");
+
+  /** @param candidate - 端末に残る旧IDまたは安定キー @returns 本人の画面に結び付けた照合要求 @example ownerRequest(owner); */
+  function ownerRequest(candidate?: string) {
+    const id = browserSessionId(identity, state.expires);
+    const req = new Request("https://app.test/api/me/favorites/import-owner", { headers: { "x-session-user": id } });
+    if (candidate !== undefined) {
+      req.headers.set("x-import-owner", createHash("sha256").update(`${id}\0${candidate}`).digest("hex"));
+    }
+    return req;
+  }
+
+  it("再ログイン後も本人の旧IDと安定キーだけを同じ取り込み専用キーに解決する", async () => {
+    const oldProof = ownerRequest(owner).headers.get("x-import-owner")!;
+    for (const deadline of [expires, "2099-01-02T00:00:00.000Z"]) {
+      state.expires = deadline;
+      for (const candidate of [undefined, identity, owner, "oauth:google:B", "B".repeat(43)]) {
+        const response = await getImportOwner(ownerRequest(candidate));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(await response.json()).toEqual({ owner: !candidate || candidate === identity || candidate === owner ? owner : null });
+      }
+    }
+    const req = ownerRequest();
+    req.headers.set("x-import-owner", oldProof);
+    expect(await (await getImportOwner(req)).json()).toEqual({ owner: null });
+  });
+
+  it("不正な照合形式とクエリを拒否する", async () => {
+    for (const value of ["", identity, owner, "A".repeat(64), "0".repeat(63), "g".repeat(64)]) {
+      const req = ownerRequest();
+      req.headers.set("x-import-owner", value);
+      expect((await getImportOwner(req)).status).toBe(400);
+    }
+    const req = ownerRequest();
+    expect((await getImportOwner(new Request(req.url + "?owner=a", { headers: req.headers }))).status).toBe(400);
+  });
+
+  it("本人不一致・未認証ではキーを返さない", async () => {
+    for (const [user, status] of [["oauth:google:B", 409], [null, 401]] as const) {
+      state.identity = user;
+      const response = await getImportOwner(ownerRequest());
+      expect(response.status).toBe(status);
+      expect(await response.json()).not.toHaveProperty("owner");
+    }
   });
 });

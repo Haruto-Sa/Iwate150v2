@@ -1,12 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextAuthConfig } from "next-auth";
+import { NextRequest } from "next/server";
+import { browserSessionId } from "@/lib/browserSessionId";
 
-const captured = vi.hoisted(() => ({ config: null as NextAuthConfig | null, sync: vi.fn() }));
-vi.mock("next-auth", () => ({ default: (config: NextAuthConfig) => { captured.config = config; return {}; } }));
+type AuthSetup = Parameters<typeof import("next-auth").default>[0];
+const captured = vi.hoisted(() => ({ setup: null as AuthSetup | null, config: null as NextAuthConfig | null, sync: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("next-auth", () => ({ default: (setup: AuthSetup) => { captured.setup = setup; return {}; } }));
 vi.mock("@/lib/authServer", () => ({ syncAppUserFromIdentity: captured.sync }));
 import "@/auth";
 
-beforeEach(() => {
+afterEach(() => vi.unstubAllEnvs());
+beforeEach(async () => {
+  vi.stubEnv("AUTH_SECRET", "test-only-session-secret");
+  vi.stubEnv("NEXTAUTH_SECRET", undefined);
+  if (typeof captured.setup !== "function") throw new Error("公開とサーバーのセッションが区別されていません");
+  captured.config = await captured.setup(undefined);
   captured.sync.mockReset();
   captured.sync.mockResolvedValue({ id: 9, display_name: "Traveler", role: "user" });
 });
@@ -55,7 +65,7 @@ describe("プロフィール最小化", () => {
     expect(token).toEqual({ sub: "oauth:google:123", role: "user" });
   });
 
-  it("プロフィールをセッションAPIから返さない", async () => {
+  it("サーバーセッションに本人IDとロール以外のプロフィールを含めない", async () => {
     const callback = captured.config!.callbacks!.session!;
     const result = await callback({
       session: { user: { id: "123", email: "test@example.com", name: "Name", image: "https://example.com/photo" }, expires: "2030-01-01" },
@@ -122,5 +132,50 @@ describe("OAuthセッションの有効期限", () => {
     expect(await captured.config!.callbacks!.jwt!({
       token: { sub: "oauth:github:123", exp }, account: null, user: {},
     })).toBeNull();
+  });
+});
+
+describe("ブラウザーとサーバーの本人識別子", () => {
+  it("公開GETと更新POSTは初回の期限で同じ照合値を返し、サーバーだけでOAuth IDを使う", async () => {
+    const setup = captured.setup;
+    if (typeof setup !== "function") throw new Error("リクエスト別の設定が必要です");
+    const identity = "oauth:google:123";
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    const expires = new Date(exp * 1000).toISOString();
+    const id = createHmac("sha256", "test-only-session-secret")
+      .update(`iwate150:browser-session:v1\0${expires}\0${identity}`).digest("base64url");
+    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const get = await setup(new NextRequest("https://app.test/api/auth/session"));
+    const post = await setup(new NextRequest("https://app.test/api/auth/session", { method: "POST" }));
+    const initial = await get.callbacks!.jwt!({ token: { sub: identity, exp, role: "admin" }, account: null, user: {} });
+    const renewed = await post.callbacks!.jwt!({
+      token: { ...initial, exp: exp + 3600 }, account: null, user: {}, trigger: "update",
+      session: { user: { id: "other" }, sessionDeadline: exp + 3600 },
+    });
+    for (const [config, token, expected] of [[get, initial, id], [post, renewed, id], [captured.config!, renewed, identity]] as const) {
+      const callback = config.callbacks!.session!;
+      const result = await callback({
+        session: { user: { id: identity, name: "Test", email: "a@example.test" }, expires: new Date((exp + 3600) * 1000).toISOString() },
+        token,
+      } as unknown as Parameters<typeof callback>[0]);
+      expect(result).toEqual({ expires, user: { id: expected, role: "admin" } });
+    }
+    expect(captured.sync).not.toHaveBeenCalled();
+  });
+
+  it("照合値は本人・期限・秘密値ごとに異なり、秘密値がなければ生成しない", () => {
+    const identity = "oauth:google:123";
+    const expires = "2099-01-01T00:00:00.000Z";
+    const id = browserSessionId(identity, expires);
+    expect(browserSessionId("oauth:github:123", expires)).not.toBe(id);
+    expect(browserSessionId(identity, "2099-01-02T00:00:00.000Z")).not.toBe(id);
+    vi.stubEnv("NEXTAUTH_SECRET", "backup-test-secret");
+    expect(browserSessionId(identity, expires)).toBe(id);
+    vi.stubEnv("AUTH_SECRET", undefined);
+    expect(browserSessionId(identity, expires)).not.toBe(id);
+    vi.stubEnv("NEXTAUTH_SECRET", "test-only-session-secret");
+    expect(browserSessionId(identity, expires)).toBe(id);
+    vi.stubEnv("NEXTAUTH_SECRET", undefined);
+    expect(() => browserSessionId(identity, expires)).toThrow();
   });
 });

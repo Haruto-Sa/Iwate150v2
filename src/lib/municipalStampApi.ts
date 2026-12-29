@@ -1,5 +1,6 @@
 import "server-only";
 import { auth } from "@/auth";
+import { assertBrowserSession } from "./browserSessionId";
 import { getServerAdminClient } from "./authServer";
 import { ApiError, assertSameOrigin, readLimitedJson } from "./apiGuards";
 import { privateJson } from "./privateUserApi";
@@ -20,7 +21,7 @@ export async function handleMunicipalStamps(request: Request) {
     const session = await auth();
     const identity = session?.user?.id;
     if (!identity) throw new ApiError(401, "ログインが必要です。");
-    if (request.headers.get("x-session-user") !== identity) throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
+    assertBrowserSession(request, identity, session.expires);
     if (new URL(request.url).search) throw new ApiError(400, "検索条件が不正です。");
     if (request.method !== "GET") assertSameOrigin(request);
     const client = getServerAdminClient();

@@ -14,15 +14,16 @@ import manifest from "../../data/municipalities/manifest.json";
  *
  * @param method - HTTP method
  * @param body - 本文
+ * @param importProof - 旧端末保存がある場合の所有者照合値
  *
  * @returns API結果
  *
  * @example await requestPrivateData("favorites", identity);
  */
-async function requestPrivateData<T>(path: string, identity: string, method = "GET", body?: unknown): Promise<T> {
+async function requestPrivateData<T>(path: string, identity: string, method = "GET", body?: unknown, importProof?: string): Promise<T> {
   const response = await fetch(`/api/me/${path}`, {
     method, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000),
-    headers: { "Content-Type": "application/json", "X-Session-User": identity },
+    headers: { "Content-Type": "application/json", "X-Session-User": identity, ...(importProof && { "X-Import-Owner": importProof }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new Error("保存サービスに接続できません。再読み込みしてお試しください。", { cause: response.status });
@@ -94,6 +95,25 @@ export async function createStamp(identity: string, spotId: number): Promise<Sav
  */
 export async function fetchUserFavorites(identity: string): Promise<SavedSpot[]> {
   return fetchPrivateRecords("favorites", identity);
+}
+
+/**
+ * 旧端末の所有者をセッション単位の照合値に変換する。スポットは送らない。
+ * @param identity - 画面のセッションID
+ * @param previousOwner - 以前の取り込み先または未割当
+ * @returns 本人用の取り込みキー。別人ならnull
+ * @example await fetchFavoriteImportOwner(identity, previous.owner);
+ */
+export async function fetchFavoriteImportOwner(identity: string, previousOwner: string | null): Promise<string | null> {
+  let proof: string | undefined;
+  if (previousOwner !== null) {
+    const data = new TextEncoder().encode(`${identity}\0${previousOwner}`);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    proof = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const { owner } = await requestPrivateData<{ owner: unknown }>("favorites/import-owner", identity, "GET", undefined, proof);
+  if (owner === null || (typeof owner === "string" && /^[A-Za-z0-9_-]{43}$/.test(owner))) return owner;
+  throw new Error("取り込み先を確認できません。");
 }
 
 /**

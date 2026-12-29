@@ -1,7 +1,45 @@
+import { createHash, webcrypto } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { addFavorite, collectMunicipalStamp, fetchMunicipalStamps, fetchUserFavorites, fetchUserStamps, mergeFavorites } from "./privateUserClient";
+import { addFavorite, collectMunicipalStamp, fetchFavoriteImportOwner, fetchMunicipalStamps, fetchUserFavorites, fetchUserStamps, mergeFavorites } from "./privateUserClient";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("旧保存の照合にはセッションごとのダイジェストだけを送り、生の旧IDを送らない", async () => {
+  const previous = "oauth:google:old-user";
+  const owner = "a".repeat(43);
+  vi.stubGlobal("crypto", webcrypto);
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ owner }))
+    .mockResolvedValueOnce(Response.json({ owner: null }));
+  vi.stubGlobal("fetch", fetchMock);
+  for (const [index, identity] of ["session-A", "session-B"].entries()) {
+    expect(await fetchFavoriteImportOwner(identity, previous)).toBe(index === 0 ? owner : null);
+    const [path, init] = fetchMock.mock.calls[index];
+    expect(path).toBe("/api/me/favorites/import-owner");
+    expect(init).toMatchObject({ method: "GET", credentials: "same-origin", cache: "no-store" });
+    expect(init.body).toBeUndefined();
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-session-user")).toBe(identity);
+    expect(headers.get("x-import-owner")).toBe(createHash("sha256").update(`${identity}\0${previous}`).digest("hex"));
+    expect([...headers.values()].join(" ")).not.toContain(previous);
+  }
+});
+
+it("旧所有者がない場合は照合用ヘッダーを送らない", async () => {
+  const owner = "a".repeat(43);
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ owner }));
+  vi.stubGlobal("fetch", fetchMock);
+  expect(await fetchFavoriteImportOwner("session-A", null)).toBe(owner);
+  const headers = new Headers(fetchMock.mock.calls[0][1].headers);
+  expect(headers.get("x-session-user")).toBe("session-A");
+  expect(headers.has("x-import-owner")).toBe(false);
+});
+
+it.each([{}, { owner: "" }, { owner: "oauth:google:old-user" }, { owner: "!".repeat(43) }, { owner: 42 }])(
+  "端末の照合結果%jが不正なら取り込みに使わない", async payload => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(payload)));
+    await expect(fetchFavoriteImportOwner("session-A", null)).rejects.toThrow();
+  },
+);
 
 it("本人APIのページを順に取得し、同一オリジン・セッション情報を維持する", async () => {
   const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ items: [{ spot_id: 1 }], nextOffset: 100 }))

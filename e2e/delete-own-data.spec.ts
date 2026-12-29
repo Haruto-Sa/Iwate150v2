@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "./fixtures";
 import { mockStampCatalog } from "../src/lib/mockData";
 
@@ -5,6 +6,9 @@ import { mockStampCatalog } from "../src/lib/mockData";
 test.use({ serviceWorkers: "block" });
 test("削除確認のキャンセル・失敗・再試行後のログアウトと旧端末保存の保持", async ({ page }, testInfo) => {
   let authenticated = true;
+  let sessionId = "traveler-A";
+  const owner = "a".repeat(43);
+  const checks: string[] = [];
   let fail = true;
   let deletions = 0;
   let signouts = 0;
@@ -20,7 +24,7 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
     ...mockStampCatalog, isSample: false, spots: mockStampCatalog.spots.map(spot => ({ ...spot, isSample: false })),
   } }));
   await page.route("**/api/auth/session", (route) => route.fulfill({ json: authenticated
-    ? { user: { id: "traveler-A", role: "user" }, expires: "2099-01-01T00:00:00Z" }
+    ? { user: { id: sessionId, role: "user" }, expires: "2099-01-01T00:00:00Z" }
     : null }));
   await page.route("**/api/auth/csrf", (route) => route.fulfill({ json: { csrfToken: "test-only" } }));
   await page.route("**/api/auth/signout", (route) => {
@@ -38,6 +42,15 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
   });
   await page.route("**/api/me/favorites**", route => {
     const request = route.request();
+    expect(request.headers()["x-session-user"]).toBe(sessionId);
+    if (new URL(request.url()).pathname === "/api/me/favorites/import-owner") {
+      expect(request.method()).toBe("GET");
+      expect(request.headers()["x-import-owner"]).toBe(deleted
+        ? createHash("sha256").update(`${sessionId}\0${owner}`).digest("hex")
+        : undefined);
+      checks.push(sessionId);
+      return route.fulfill({ json: { owner } });
+    }
     if (request.method() !== "GET") {
       writes.push(request.method());
       expect(request.postDataJSON()).toEqual({ spotIds: [1] });
@@ -86,11 +99,15 @@ test("削除確認のキャンセル・失敗・再試行後のログアウト�
   await page.reload();
   await expect(button).toHaveCount(0);
 
-  // 同じ認証IDで再ログインしても、以前に取り込んだ端末のバックアップを再追加しない。
+  // 同じ本人が別セッションで再ログインしても、取り込んだバックアップを再追加しない。
+  sessionId = "traveler-A-renewed";
   authenticated = true;
   await page.goto("/favorites");
   await expect(page.getByRole("link", { name: "最初の旅先を探す" })).toBeVisible();
   await expect(page.getByText("以前この端末に保存したスポット")).toHaveCount(0);
+  await expect(page.getByText("追加する内容を確認（1件）")).toHaveCount(0);
+  expect(checks).toEqual(["traveler-A", "traveler-A-renewed"]);
+  expect(await page.evaluate(() => localStorage.getItem("voja_guest_favorites:sync-owner"))).toBe(owner);
   expect(writes).toEqual(["POST"]);
   expect(await page.evaluate(() => localStorage.getItem("voja_guest_favorites"))).toBe("[1]");
   await page.goto("/stamps");

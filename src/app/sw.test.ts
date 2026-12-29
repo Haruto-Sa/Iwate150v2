@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+type StrategyOptions = {
+  fetchOptions?: RequestInit;
+  plugins?: Array<{ handlerDidError?: (context: { request: Request; error: Error }) => Promise<Response> }>;
+};
+
 const captured = vi.hoisted(() => ({ config: null as null | {
-  runtimeCaching: Array<{ matcher: (context: { request: Request; url: URL }) => boolean; handler: unknown }>;
+  runtimeCaching: Array<{ matcher: (context: { request: Request; url: URL }) => boolean; handler: { options: StrategyOptions } }>;
 } }));
 vi.mock("@serwist/next/worker", () => ({ defaultCache: [] }));
 vi.mock("serwist", () => ({
@@ -10,9 +15,18 @@ vi.mock("serwist", () => ({
     addEventListeners() {}
   },
   NetworkOnly: class {
-    constructor(readonly options: { fetchOptions?: RequestInit } = {}) {}
+    /** @param options - 通信専用の設定 @example new NetworkOnly({}); */
+    constructor(readonly options: StrategyOptions = {}) {}
   },
-  NetworkFirst: class {}, CacheFirst: class {}, ExpirationPlugin: class {},
+  NetworkFirst: class {
+    /** @param options - 通信優先の設定 @example new NetworkFirst({}); */
+    constructor(readonly options: StrategyOptions = {}) {}
+  },
+  CacheFirst: class {
+    /** @param options - キャッシュ優先の設定 @example new CacheFirst({}); */
+    constructor(readonly options: StrategyOptions = {}) {}
+  },
+  ExpirationPlugin: class {},
 }));
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
@@ -61,6 +75,28 @@ describe("private API service worker policy", () => {
     Object.defineProperty(request, "destination", { value: "image" });
     const match = captured.config!.runtimeCaching.find(rule => rule.matcher({ request, url: new URL(href) }));
     expect(match?.handler).toBeInstanceOf(CacheFirst);
+  });
+
+  it("地図タイルの通信断だけを画像取得失敗として返し、本人APIや他の処理には適用しない", async () => {
+    await import("./sw");
+    const { CacheFirst, NetworkOnly } = await import("serwist");
+    const rules = captured.config!.runtimeCaching;
+    const url = new URL("https://tile.openstreetmap.org/1/1/1.png");
+    const request = new Request(url);
+    Object.defineProperty(request, "destination", { value: "image" });
+    const tile = rules.find(rule => rule.matcher({ request, url }));
+    expect(tile?.handler).toBeInstanceOf(CacheFirst);
+    const api = new URL("/api/me/municipal-stamps", window.location.origin);
+    const personal = rules.find(rule => rule.matcher({ url: api, request: new Request(api) }));
+    expect(personal?.handler).toBeInstanceOf(NetworkOnly);
+    const handlers = rules.flatMap(rule => (rule.handler.options.plugins ?? [])
+      .filter(plugin => plugin.handlerDidError)
+      .map(plugin => ({ rule, plugin })));
+    expect(handlers).toHaveLength(1);
+    expect(handlers[0].rule).toBe(tile);
+    const response = await handlers[0].plugin.handlerDidError!({ request, error: new TypeError("Failed to fetch") });
+    expect(response).toBeInstanceOf(Response);
+    expect(response).toMatchObject({ type: "error", ok: false, status: 0, body: null });
   });
 
   it("activateで旧RESTキャッシュ、同一originのAPI応答と署名画像だけを消去する", async () => {

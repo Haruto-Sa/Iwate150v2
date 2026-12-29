@@ -143,3 +143,31 @@ test.describe("320px・文字200%の主要操作", () => {
     })).toBe(true);
   });
 });
+
+for (const [width, height] of [[320, 640], [720, 450]]) {
+  test(`地点指定の地図でTab移動したマーカーが固定ナビに隠れない（${width}×${height}）`, async ({ page, browserName }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("https://unpkg.com/**", route => route.abort());
+    await page.goto("/map?focus=2");
+    const marker = page.getByTitle("盛岡城跡公園", { exact: true });
+    await expect(marker).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (let i = 0; i < 16 && !(await marker.evaluate(el => el === document.activeElement)); i++) {
+      await page.keyboard.press(browserName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+    }
+    await expect(marker).toBeFocused();
+    for (const image of [marker, page.locator("img.leaflet-marker-shadow").first()]) {
+      await expect.poll(() => image.evaluate(el => el instanceof HTMLImageElement && el.complete)).toBe(true);
+      expect.soft(await image.evaluate(el => ({
+        sameOrigin: el instanceof HTMLImageElement && new URL(el.src).origin === location.origin,
+        loaded: el instanceof HTMLImageElement && el.naturalWidth > 0,
+      }))).toEqual({ sameOrigin: true, loaded: true });
+    }
+    await expect.poll(() => marker.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      return [rect.top + 2, rect.top + rect.height / 2, rect.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)));
+    })).toBe(true);
+  });
+}

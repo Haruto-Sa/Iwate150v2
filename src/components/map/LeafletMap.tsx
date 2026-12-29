@@ -1,6 +1,9 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
+// 等倍版はLeaflet CSSが登録する。同じPNGをNext画像としても読み込むとSerwistのキャッシュ定義が競合する。
+import markerIcon from "leaflet/dist/images/marker-icon-2x.png";
+import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DivIcon, Icon, Map as Leaflet, Marker as LeafletMarker } from "leaflet";
@@ -251,10 +254,8 @@ export function LeafletMap({
       });
       setDefaultIcon(
         new Icon({
-          iconUrl:
-            "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-          shadowUrl:
-            "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+          iconUrl: markerIcon.src,
+          shadowUrl: markerShadow.src,
           iconSize: [25, 41],
           iconAnchor: [12, 41],
         }),
@@ -322,6 +323,13 @@ export function LeafletMap({
         // Firefoxでは一部だけ見えている地図へTabで入ってもスクロールされない。
         if (target.matches(".leaflet-container:focus-visible")) {
           target.scrollIntoView({ block: "center", inline: "nearest" });
+        } else if (target.matches(".leaflet-marker-icon:focus-visible")) {
+          // WebKitの自動スクロールとLeafletによる印の移動を待って地図を中央へ戻す。
+          requestAnimationFrame(() => {
+            if (target === document.activeElement) {
+              target.closest(".leaflet-container")?.scrollIntoView({ block: "center", inline: "nearest" });
+            }
+          });
         }
       }}
     >

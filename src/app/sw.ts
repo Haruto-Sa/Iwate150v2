@@ -89,6 +89,12 @@ const serwist = new Serwist({
       handler: new CacheFirst({
         cacheName: "voja-leaflet-tiles",
         plugins: [
+          {
+            /** 通信断をLeafletのtileerrorへ返す。@returns キャッシュしない画像取得失敗 @example await plugin.handlerDidError(); */
+            async handlerDidError() {
+              return Response.error();
+            },
+          },
           new ExpirationPlugin({
             maxEntries: 100,
             maxAgeSeconds: 30 * 24 * 60 * 60,

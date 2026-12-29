@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { assertBrowserSession } from "./browserSessionId";
 import { getServerAdminClient } from "@/lib/authServer";
 import { ApiError, assertSameOrigin, readLimitedJson } from "@/lib/apiGuards";
 
@@ -29,9 +30,7 @@ export async function deleteOwnData(request: Request): Promise<NextResponse> {
     const session = await auth();
     const identity = session?.user?.id;
     if (!identity) throw new ApiError(401, "ログインが必要です。");
-    if (request.headers.get("x-session-user") !== identity) {
-      throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
-    }
+    assertBrowserSession(request, identity, session.expires);
     assertSameOrigin(request);
     if (new URL(request.url).search) throw new ApiError(400, "検索条件が不正です。");
     const body = await readLimitedJson(request, ["confirmation"]);
@@ -74,9 +73,7 @@ export async function handlePrivateRecords(request: Request, table: "favorites" 
     if (!identity) throw new ApiError(401, "ログインが必要です。");
     const url = new URL(request.url);
     if ([...url.searchParams.keys()].some((key) => key !== "offset")) throw new ApiError(400, "検索条件が不正です。");
-    // リクエスト開始後にCookieの利用者が変わった場合も旧画面の操作を適用しない。
-    const expectedIdentity = request.headers.get("x-session-user");
-    if (expectedIdentity !== identity) throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
+    assertBrowserSession(request, identity, session.expires);
     if (request.method !== "GET") {
       assertSameOrigin(request);
     }

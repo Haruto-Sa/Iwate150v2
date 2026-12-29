@@ -3,6 +3,7 @@ import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers";
 import { authRedirect } from "@/lib/authOrigin";
+import { browserSessionId } from "@/lib/browserSessionId";
 import { oauthIdentity } from "@/lib/oauthIdentity";
 import { syncAppUserFromIdentity } from "@/lib/authServer";
 
@@ -37,7 +38,10 @@ function buildProviders(): Provider[] {
   return providers;
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+const providers = buildProviders();
+
+// Auth.js は HTTP ハンドラーには Request を、サーバーの auth() には undefined を渡す。
+export const { handlers, auth, signIn, signOut } = NextAuth((request) => ({
   // NextAuthの旧URL設定も信頼済み設定として扱う。API入口で形式・originを検証する。
   trustHost: process.env.NEXTAUTH_URL ? true : undefined,
   session: {
@@ -48,7 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: "/login",
     verifyRequest: "/login?sent=1",
   },
-  providers: buildProviders(),
+  providers,
   callbacks: {
     /**
      * ログイン後の遷移先を同一サイトに限定する。
@@ -87,7 +91,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     /**
-     * クライアントへ返す session を整形する。
+     * DB照合用IDはサーバーの auth() にだけ返す。
      *
      * @param params - NextAuth callback params
      * @returns session
@@ -95,15 +99,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * await callbacks.session(params);
      */
     async session({ session, token }) {
+      const expires = token.sessionDeadline === undefined
+        ? session.expires
+        : new Date(token.sessionDeadline * 1000).toISOString();
+      const identity = typeof token.sub === "string" ? token.sub : "";
       return {
-        expires: token.sessionDeadline === undefined
-          ? session.expires
-          : new Date(token.sessionDeadline * 1000).toISOString(),
+        expires,
         user: {
-          id: typeof token.sub === "string" ? token.sub : "",
+          id: request && identity ? browserSessionId(identity, expires) : identity,
           role: token.role === "admin" || token.role === "super_admin" ? token.role : "user",
         },
       };
     },
   },
-});
+}));

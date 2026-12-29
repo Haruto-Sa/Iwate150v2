@@ -3,7 +3,7 @@ import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers";
 import { authRedirect } from "@/lib/authOrigin";
-import { browserSessionId } from "@/lib/browserSessionId";
+import { accountSubject, browserSessionId } from "@/lib/browserSessionId";
 import { oauthIdentity } from "@/lib/oauthIdentity";
 import { syncAppUserFromIdentity } from "@/lib/authServer";
 
@@ -77,12 +77,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth((request) => ({
       delete token.displayName;
       // 検証済みOAuth callbackでのみIDを確定。クライアントのsession updateは信用しない。
       if (account && (account.provider === "google" || account.provider === "github")) {
-        token.sub = oauthIdentity(account.provider, account.providerAccountId);
-        const appUser = await syncAppUserFromIdentity({ identityId: token.sub });
-        token.role = appUser?.role ?? "user";
+        const identityId = oauthIdentity(account.provider, account.providerAccountId);
+        const appUser = await syncAppUserFromIdentity({ identityId });
+        if (!appUser || !Number.isSafeInteger(appUser.id) || appUser.id <= 0) {
+          throw new Error("Unable to confirm the signed-in account");
+        }
+        token.appUserId = appUser.id;
+        token.sub = accountSubject(identityId, appUser.id);
+        token.role = appUser.role;
       }
+      // 古いCookieを現在の登録行に結び直さず、OAuthでの再認証を求める。
+      if (!token.appUserId || !Number.isSafeInteger(token.appUserId) || token.appUserId < 1 ||
+          typeof token.sub !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token.sub)) return null;
       // Auth.js は確認ごとに exp を再発行する。初回の署名済み期限を保持し、
-      // 旧Cookieも導入時点で残っていた有効期間を超えて延長しない。
+      // 更新時にも期限を延長しない。
       if (token.exp !== undefined) {
         const deadline = Math.min(token.sessionDeadline ?? token.exp, token.exp);
         if (!Number.isSafeInteger(deadline) || deadline <= Math.floor(Date.now() / 1000)) return null;
@@ -107,6 +115,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth((request) => ({
         expires,
         user: {
           id: request && identity ? browserSessionId(identity, expires) : identity,
+          ...(!request && { appUserId: token.appUserId }),
           role: token.role === "admin" || token.role === "super_admin" ? token.role : "user",
         },
       };

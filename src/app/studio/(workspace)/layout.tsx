@@ -1,9 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { StudioNav } from "@/components/studio/StudioNav";
-import { fetchAppUserByIdentity } from "@/lib/authServer";
+import { requireWorkspaceAccess } from "@/lib/studioWorkspaceAccess";
 
 type Props = {
   children: ReactNode;
@@ -18,16 +16,7 @@ type Props = {
  * <StudioWorkspaceLayout><div /></StudioWorkspaceLayout>
  */
 export default async function StudioWorkspaceLayout({ children }: Props) {
-  const session = await auth();
-  const identityId = session?.user?.id;
-  if (!identityId) {
-    redirect("/login?next=/studio");
-  }
-
-  const currentUser = await fetchAppUserByIdentity(identityId);
-  if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "super_admin")) {
-    redirect("/studio/access?denied=1");
-  }
+  const role = await requireWorkspaceAccess();
 
   return (
     <div className="space-y-6">
@@ -44,7 +33,7 @@ export default async function StudioWorkspaceLayout({ children }: Props) {
           </div>
           <div className="flex flex-col items-start gap-3 lg:items-end">
             <span className="inline-flex rounded-full bg-app-surface px-3 py-1 text-sm font-medium text-app-ink ring-1 ring-app-line/10">
-              {currentUser.role}
+              {role}
             </span>
             <Link href="/" className="text-sm font-medium text-app-ink underline decoration-emerald-300 underline-offset-4">
               Public site

@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { assertBrowserSession } from "./browserSessionId";
+import { fetchSessionOwner } from "./sessionOwner";
 import { getServerAdminClient } from "@/lib/authServer";
 import { ApiError, assertSameOrigin, readLimitedJson } from "@/lib/apiGuards";
 
@@ -37,8 +38,10 @@ export async function deleteOwnData(request: Request): Promise<NextResponse> {
     if (body.confirmation !== "delete") throw new ApiError(400, "削除の確認が必要です。");
     const client = getServerAdminClient();
     if (!client) throw new ApiError(503, "保存サービスを利用できません。");
-    // users.auth_idは一意。stamps/favoritesのON DELETE CASCADEと同じトランザクションで処理する。
-    const { error } = await client.from("users").delete().eq("auth_id", identity);
+    const owner = await fetchSessionOwner(session.user);
+    if (!owner) return privateJson({ success: true }); // 同じ削除の再送
+    // 確認後に再登録されても新しい行を削除しない。本人記録は外部キーで連動する。
+    const { error } = await client.from("users").delete().eq("id", owner.id).eq("auth_id", owner.auth_id);
     if (error) throw new ApiError(503, "削除できませんでした。再試行してください。");
     return privateJson({ success: true });
   } catch (error) {
@@ -79,8 +82,8 @@ export async function handlePrivateRecords(request: Request, table: "favorites" 
     }
     const client = getServerAdminClient();
     if (!client) throw new ApiError(503, "保存サービスを利用できません。");
-    const { data: owner, error: ownerError } = await client.from("users").select("id").eq("auth_id", identity).maybeSingle();
-    if (ownerError || !owner || !Number.isSafeInteger(owner.id) || owner.id <= 0) throw new ApiError(503, "利用者情報を確認できません。");
+    const owner = await fetchSessionOwner(session.user);
+    if (!owner) throw new ApiError(503, "利用者情報を確認できません。");
 
     if (request.method === "GET") {
       const rawOffset = url.searchParams.get("offset") ?? "0";

@@ -16,13 +16,24 @@ function browserMac(input: string): string {
 
 /**
  * Cookie再発行でも変わらない初回期限に画面の照合値を結び付ける。
- * @param identity - サーバーの本人ID
+ * @param identity - ログインした利用者行に結び付いたセッションの主体
  * @param expires - セッションの絶対期限
  * @returns 画面と本人APIで照合するID
  * @example browserSessionId(identity, session.expires);
  */
 export function browserSessionId(identity: string, expires: string): string {
   return browserMac(`iwate150:browser-session:v1\0${expires}\0${identity}`);
+}
+
+/**
+ * 同一の外部アカウントでも削除後の再登録は別のセッション主体にする。
+ * @param identity - DBと照合した外部アカウント識別子
+ * @param appUserId - ログイン時の利用者番号
+ * @returns 暗号化Cookieに保存する仮名ID
+ * @example accountSubject(identity, user.id);
+ */
+export function accountSubject(identity: string, appUserId: number): string {
+  return browserMac(`iwate150:account-session:v1\0${appUserId}\0${identity}`);
 }
 
 /**

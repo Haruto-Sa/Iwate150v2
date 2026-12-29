@@ -123,6 +123,26 @@ describe("サーバーの署名対象と障害時の分離", () => {
   const root = "https://storage.example/storage/v1/object/public/iwate150data/";
   beforeEach(() => { vi.stubGlobal("window", undefined); });
 
+  it("同梱画像のサムネイル別名はサーバーで署名せず元画像へ解決する", async () => {
+    const { resolveServerStorageUrl } = await loadStorage(env);
+    const hex = "images/thumb/spots/ue3818be381a3e38193e38186e381a0e38293e381942e6a7067";
+    const url = `https://storage.example/storage/v1/object/sign/iwate150data/${hex}?token=fixture`;
+    expect(await resolveServerStorageUrl("images/thumb/cities/Hanamaki_icon.jpg", "image")).toBe("/images/cities/Hanamaki_icon.jpg");
+    for (const path of [hex, url]) {
+      expect(await resolveServerStorageUrl(path, "image")).toBe(`/images/spots/${encodeURIComponent("かっこうだんご.jpg")}`);
+    }
+    expect(signing.from).not.toHaveBeenCalled();
+    expect(signing.sign).not.toHaveBeenCalled();
+  });
+
+  it("非同梱のサムネイルは元画像に置き換えずサーバーで署名する", async () => {
+    const { resolveServerStorageUrl } = await loadStorage(env);
+    const path = "images/thumb/cities/remote-only.jpg";
+    expect(await resolveServerStorageUrl(path, "image")).toBe("https://signed.example/asset");
+    expect(signing.from).toHaveBeenCalledWith("iwate150data");
+    expect(signing.sign).toHaveBeenCalledExactlyOnceWith(path, 21600);
+  });
+
   it.each([
     "https://foreign.example/storage/v1/object/public/iwate150data/images/a.jpg",
     "https://storage.example:8443/storage/v1/object/public/iwate150data/images/a.jpg",

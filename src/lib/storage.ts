@@ -114,7 +114,7 @@ const bundledImagePaths = new Map(bundledImages.map((path) => [encodeStoragePath
  * @example getBundledImageUrl("images/genres/History.jpg");
  */
 export function getBundledImageUrl(path: string | null | undefined): string | null {
-  if (!path) return null;
+  if (!path || path.startsWith("//")) return null;
   let key = path.replace(/^\//, "");
   if (/^https?:\/\//.test(path)) {
     if (!isStorageUrl(path)) return null;
@@ -123,7 +123,11 @@ export function getBundledImageUrl(path: string | null | undefined): string | nu
     if (!prefix) return null;
     key = pathname.slice(prefix.length);
   }
-  return bundledImagePaths.get(encodeStoragePath(key)) ?? null;
+  const encoded = encodeStoragePath(key);
+  const direct = bundledImagePaths.get(encoded);
+  if (direct || !encoded.startsWith("images/thumb/")) return direct ?? null;
+  // migrate_storage_assets.ts が同じ画像を複製した別名。実在する同梱画像だけを使う。
+  return bundledImagePaths.get(`images/${encoded.slice("images/thumb/".length)}`) ?? null;
 }
 
 /**

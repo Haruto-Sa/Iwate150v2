@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { City, Event, Genre, Spot } from "@/lib/types";
-import { Search, LocateFixed, Navigation, Image as ImageIcon, ChevronLeft, ChevronRight } from "lucide-react";
+import { Search, LocateFixed, Navigation, ChevronLeft, ChevronRight } from "lucide-react";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Button } from "@/components/ui/Button";
 import { PageShortcut } from "@/components/ui/PageShortcut";
@@ -11,7 +11,8 @@ import Image from "next/image";
 import { useResolvedStorageUrls } from "@/lib/storageSignedClient";
 import { findSpotVisitorStatistic } from "@/lib/spotVisitorStatistics";
 import { SpotCard } from "@/components/ui/SpotCard";
-import { splitEventsByTimeline } from "@/lib/eventFilters";
+import type { HomeEvent } from "@/lib/homeEvents";
+import { getCurrentDateKey, splitEventsByTimeline } from "@/lib/eventFilters";
 
 type SearchTab = "spot" | "event";
 type SpotSearchResponse = {
@@ -61,6 +62,7 @@ function buildSearchQuery(params: {
   tab: SearchTab;
   keyword: string;
   cityId: string;
+  cityName?: string;
   genreId: string;
   page: number;
   pageSize: number;
@@ -71,6 +73,7 @@ function buildSearchQuery(params: {
   query.set("pageSize", String(params.pageSize));
   if (params.keyword) query.set("keyword", params.keyword);
   if (params.cityId !== "all") query.set("cityId", params.cityId);
+  if (params.tab === "event" && params.cityName) query.set("cityName", params.cityName);
   if (params.tab === "spot" && params.genreId !== "all") query.set("genreId", params.genreId);
   return query;
 }
@@ -149,6 +152,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
           tab,
           keyword: debouncedKeyword,
           cityId: selectedCityId,
+          cityName: cityById.get(Number(selectedCityId))?.name,
           genreId: selectedGenreId,
           page,
           pageSize: PAGE_SIZE,
@@ -179,7 +183,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
     return () => {
       controller.abort();
     };
-  }, [debouncedKeyword, isIdleState, page, selectedCityId, selectedGenreId, tab]);
+  }, [cityById, debouncedKeyword, isIdleState, page, selectedCityId, selectedGenreId, tab]);
 
   /**
    * スポットカード用の画像パス（thumb優先）を返す。
@@ -207,18 +211,13 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
    * const path = getEventImagePathValue(event);
    */
   const getEventImagePathValue = useCallback(
-    (event: Event): string | null => {
-      if (event.city_id) {
-        const city = cityById.get(event.city_id);
-        return city?.image_thumb_path ?? city?.image_path ?? null;
-      }
-      if (!event.location) return null;
-      const matched = cities.find(
-        (city) => event.location?.includes(city.name) || city.name.includes(event.location ?? "")
-      );
+    (event: HomeEvent): string | null => {
+      if (event.officialUrl || event.sample) return null;
+      // 初期表示と検索時のデータ源が違っても別の市の写真を出さない。
+      const matched = cities.find(city => event.location?.includes(city.name));
       return matched?.image_thumb_path ?? matched?.image_path ?? null;
     },
-    [cities, cityById]
+    [cities]
   );
 
   const activeItems = tab === "spot" ? spotResult.items : eventResult.items;
@@ -247,6 +246,38 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
   ]);
   const resolvedImageMap = useResolvedStorageUrls(visibleImagePaths, "image");
 
+  /**
+   * 初期候補・開催中・終了済みのカードで日程と情報源を揃える。
+   * @param event - 公開日程
+   * @returns 検索結果のカード
+   * @example defaultEvents.map(renderEvent)
+   */
+  function renderEvent(event: HomeEvent) {
+    const path = getEventImagePathValue(event);
+    const image = path ? resolvedImageMap.get(path) ?? getImageUrl(path) : null;
+    return (
+      <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-1 basis-36">
+            <p>{event.location ?? "未設定"}</p>
+            {event.end_date && event.end_date !== event.start_date && <p>{event.end_date}まで</p>}
+            {event.officialUrl && event.fetchedAt && (
+              <div className="flex flex-wrap items-center gap-x-3">
+                <a className="inline-flex min-h-11 items-center text-app-accent-ink underline" href={event.officialUrl}>公式情報</a>
+                <span className="text-xs">{getCurrentDateKey(new Date(event.fetchedAt))} 取得</span>
+              </div>
+            )}
+          </div>
+          {image && (
+            <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg">
+              <Image src={image} alt="" fill sizes="96px" className="object-cover" />
+            </div>
+          )}
+        </div>
+      </GlassCard>
+    );
+  }
+
   const startIndex = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const endIndex = Math.min(page * PAGE_SIZE, total);
 
@@ -254,18 +285,18 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
     <div className="space-y-6">
       <div className="flex justify-end"><PageShortcut target="favorites" /></div>
       <fieldset disabled={!interactive} className="min-w-0 space-y-6">
-      <div className="flex items-center gap-3 rounded-2xl border border-app-line/15 bg-app-surface px-4 py-3 shadow-sm">
-        <Search className="h-5 w-5 text-app-accent-ink" strokeWidth={1.8} />
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-app-line/15 bg-app-surface px-4 py-3 shadow-sm">
+        <Search className="h-5 w-5 shrink-0 text-app-accent-ink" strokeWidth={1.8} />
         <input
           aria-label="スポット・イベントのキーワード"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           placeholder="スポット名、キーワードで検索..."
-          className="w-full bg-transparent text-sm text-app-ink-strong placeholder:text-app-ink-muted"
+          className="min-h-11 min-w-0 flex-[1_0_3.5rem] bg-transparent text-sm text-app-ink-strong placeholder:text-app-ink-muted"
         />
         <Button
           variant="ghost"
-          className="shrink-0 border border-app-line/10 bg-app-surface-soft text-app-ink hover:bg-app-surface-tint"
+          className="ml-auto shrink-0 border border-app-line/10 bg-app-surface-soft text-app-ink hover:bg-app-surface-tint"
           onClick={() => setKeyword("")}
         >
           クリア
@@ -273,12 +304,12 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
       </div>
 
       <div className="grid gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-2 sm:grid-cols-2">
-        <label className="flex items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
+        <label className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
           市区町村
           <select
             value={selectedCityId}
             onChange={(event) => setSelectedCityId(event.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink"
+            className="min-w-0 flex-[1_1_6rem] rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink"
           >
             <option value="all">すべて</option>
             {cities.map((city) => (
@@ -288,13 +319,13 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
+        <label className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-app-ink/75">
           ジャンル
           <select
             value={selectedGenreId}
             onChange={(event) => setSelectedGenreId(event.target.value)}
             disabled={tab !== "spot"}
-            className="min-w-0 flex-1 rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink disabled:opacity-50"
+            className="min-w-0 flex-[1_1_6rem] rounded-md border border-app-line/15 bg-app-surface px-2 py-2.5 text-sm text-app-ink disabled:opacity-50"
           >
             <option value="all">すべて</option>
             {genres.map((genre) => (
@@ -306,7 +337,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
         </label>
       </div>
 
-      <div className="flex gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-1.5">
+      <div className="flex flex-wrap gap-2 rounded-2xl border border-app-line/10 bg-app-surface/70 p-1.5">
         {[
           { key: "spot", label: "スポット", icon: LocateFixed },
           { key: "event", label: "イベント", icon: Navigation },
@@ -320,7 +351,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               setTab(item.key as SearchTab);
               if (item.key === "event") setSelectedGenreId("all");
             }}
-            className="flex-1 justify-center gap-2"
+            className="flex-[1_1_7rem] justify-center gap-2"
           >
             <item.icon className="h-4 w-4" />
             {item.label}
@@ -372,36 +403,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <h2 className="text-lg font-semibold text-app-ink-strong">もうすぐ開催</h2>
             </div>
             <div className="card-grid">
-              {defaultEvents.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {defaultEvents.map(renderEvent)}
             </div>
           </section>}
         </div>
@@ -423,36 +425,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <div className="col-span-full px-1">
                 <h2 className="text-lg font-semibold text-app-ink-strong">開催予定</h2>
               </div>
-              {groupedEvents.upcoming.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {groupedEvents.upcoming.map(renderEvent)}
             </>
           )}
 
@@ -461,36 +434,7 @@ export function SearchSurface({ cities, genres, defaultSpots, defaultEvents, ini
               <div className="col-span-full px-1">
                 <h2 className="text-lg font-semibold text-app-ink-strong">過去のイベント</h2>
               </div>
-              {groupedEvents.past.map((event) => {
-                const imagePath = getEventImagePathValue(event);
-                const imageUrl = imagePath
-                  ? (resolvedImageMap.get(imagePath) ?? getImageUrl(imagePath))
-                  : null;
-                return (
-                  <GlassCard key={event.id} title={event.title} icon={Navigation} badge={event.start_date ?? ""}>
-                    <div className="flex items-start gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm text-app-ink/80">{event.location ?? "未設定"}</p>
-                      </div>
-                      <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-app-line/10 bg-app-surface-soft">
-                        {imageUrl ? (
-                          <Image
-                            src={imageUrl}
-                            alt={event.location ?? event.title}
-                            fill
-                            sizes="96px"
-                            className="object-cover"
-                          />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center text-app-accent-ink/70">
-                            <ImageIcon className="h-4 w-4" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </GlassCard>
-                );
-              })}
+              {groupedEvents.past.map(renderEvent)}
             </>
           )}
 

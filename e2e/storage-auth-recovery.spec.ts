@@ -33,3 +33,37 @@ test("ログイン画面のnextで外部サイトへ誘導できない", async (
   await page.goto("/login?next=%2F%2Fforeign.example");
   await expect(page.getByRole("link", { name: "旅を続ける" })).toHaveAttribute("href", "/");
 });
+
+test.describe("Studio の模擬セッション", () => {
+  // Worker 経由の GET は page.route を通らず、意図した503が実サーバーの200に変わる。
+  test.use({ serviceWorkers: "block" });
+
+  test("Studioはログアウトの確認中も元の内容を隠し、未認証なら再送せずホームへ戻る", async ({ page }) => {
+    let posts = 0;
+    let offline = true;
+    let failures = 0;
+    await page.route("**/api/auth/session", route => {
+      if (!posts) return route.fulfill({ json: { user: { id: "A" }, expires: "2099-01-01" } });
+      if (!offline) return route.fulfill({ json: null });
+      failures++;
+      return route.fulfill({ status: 503, json: null });
+    });
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "test-only" } }));
+    await page.route("**/api/auth/signout", route => {
+      expect(route.request().method()).toBe("POST");
+      posts++;
+      return route.fulfill({ json: { url: "/studio/access" } });
+    });
+    await Promise.all([page.waitForResponse("**/api/auth/session"), page.goto("/studio/access")]);
+    const heading = page.getByRole("heading", { name: "Operational access" });
+    await expect(heading).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("ログアウトを確認できません");
+    await expect(heading).toHaveCount(0);
+    expect(failures).toBeGreaterThan(0);
+    offline = false;
+    await page.getByRole("button", { name: "ログアウトを再試行" }).click();
+    await expect(page).toHaveURL("/");
+    expect(posts).toBe(1);
+  });
+});

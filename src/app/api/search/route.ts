@@ -82,6 +82,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     const result = await searchEvents({
+      cityName: cityId ? normalizeKeyword(searchParams.get("cityName")) : "",
       keyword,
       cityId,
       page,

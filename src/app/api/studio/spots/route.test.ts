@@ -9,7 +9,7 @@ const { mockRequireStudioApiAccess, mockCreateSpot } = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/authServer", () => ({ fetchAppUserByIdentity: vi.fn() }));
+vi.mock("@/lib/sessionOwner", () => ({ fetchSessionOwner: vi.fn() }));
 vi.mock("@/lib/studioApi", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/studioApi")>(),
   requireStudioApiAccess: mockRequireStudioApiAccess,

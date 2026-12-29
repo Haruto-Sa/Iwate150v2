@@ -1,5 +1,7 @@
-import type { Favorite, Stamp, StampCatalog } from "./types";
+import type { MunicipalStamp, SavedSpot, StampCatalog } from "./types";
 import { mockStampCatalog } from "./mockData";
+import { isStampLocation } from "./stampProgress";
+import manifest from "../../data/municipalities/manifest.json";
 
 // ─────────────────────────────────────────────────────────────
 // 本人データはサーバーセッションを検証するAPI経由でのみ操作する。
@@ -12,19 +14,22 @@ import { mockStampCatalog } from "./mockData";
  *
  * @param method - HTTP method
  * @param body - 本文
+ * @param importProof - 旧端末保存がある場合の所有者照合値
  *
  * @returns API結果
  *
  * @example await requestPrivateData("favorites", identity);
  */
-async function requestPrivateData<T>(path: string, identity: string, method = "GET", body?: unknown): Promise<T> {
+async function requestPrivateData<T>(path: string, identity: string, method = "GET", body?: unknown, importProof?: string): Promise<T> {
   const response = await fetch(`/api/me/${path}`, {
     method, credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000),
-    headers: { "Content-Type": "application/json", "X-Session-User": identity },
+    headers: { "Content-Type": "application/json", "X-Session-User": identity, ...(importProof && { "X-Import-Owner": importProof }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  if (!response.ok) throw new Error("保存サービスに接続できません。再読み込みしてお試しください。");
-  return response.json() as Promise<T>;
+  if (!response.ok) throw new Error("保存サービスに接続できません。再読み込みしてお試しください。", { cause: response.status });
+  const result = await response.json();
+  if (method === "DELETE" && result?.success !== true) throw new Error("削除結果を確認できません。再試行してください。");
+  return result as T;
 }
 
 /**
@@ -35,13 +40,17 @@ async function requestPrivateData<T>(path: string, identity: string, method = "G
  *
  * @returns 本人の保存済みレコード
  *
- * @example await fetchPrivateRecords<Favorite>("favorites", identity);
+ * @example await fetchPrivateRecords("favorites", identity);
  */
-async function fetchPrivateRecords<T>(table: string, identity: string): Promise<T[]> {
-  const items: T[] = [];
+async function fetchPrivateRecords(table: "favorites" | "stamps", identity: string): Promise<SavedSpot[]> {
+  const items: SavedSpot[] = [];
   let offset: number | null = 0;
   for (let page = 0; page < 100 && offset !== null; page++) {
-    const result: { items: T[]; nextOffset: number | null } = await requestPrivateData(`${table}?offset=${offset}`, identity);
+    const result: { items: SavedSpot[]; nextOffset: number | null } = await requestPrivateData(`${table}?offset=${offset}`, identity);
+    if (!Array.isArray(result.items) || result.items.some(item => !Number.isSafeInteger(item?.spot_id) || item.spot_id <= 0)
+      || (result.nextOffset !== null && (!Number.isSafeInteger(result.nextOffset) || result.nextOffset <= offset))) {
+      throw new Error("一覧を確認できません。再試行してください。");
+    }
     items.push(...result.items);
     offset = result.nextOffset;
   }
@@ -57,7 +66,7 @@ async function fetchPrivateRecords<T>(table: string, identity: string): Promise<
  *
  * @example await fetchUserStamps(user.id);
  */
-export async function fetchUserStamps(identity: string): Promise<Stamp[]> {
+export async function fetchUserStamps(identity: string): Promise<SavedSpot[]> {
   return fetchPrivateRecords("stamps", identity);
 }
 
@@ -71,8 +80,8 @@ export async function fetchUserStamps(identity: string): Promise<Stamp[]> {
  *
  * @example await createStamp(user.id, 10);
  */
-export async function createStamp(identity: string, spotId: number): Promise<Stamp | null> {
-  const result = await requestPrivateData<{ items: Stamp[] }>("stamps", identity, "POST", { spotId });
+export async function createStamp(identity: string, spotId: number): Promise<SavedSpot | null> {
+  const result = await requestPrivateData<{ items: SavedSpot[] }>("stamps", identity, "POST", { spotId });
   return result.items.find((item) => item.spot_id === spotId) ?? null;
 }
 
@@ -84,8 +93,27 @@ export async function createStamp(identity: string, spotId: number): Promise<Sta
  *
  * @example await fetchUserFavorites(user.id);
  */
-export async function fetchUserFavorites(identity: string): Promise<Favorite[]> {
+export async function fetchUserFavorites(identity: string): Promise<SavedSpot[]> {
   return fetchPrivateRecords("favorites", identity);
+}
+
+/**
+ * 旧端末の所有者をセッション単位の照合値に変換する。スポットは送らない。
+ * @param identity - 画面のセッションID
+ * @param previousOwner - 以前の取り込み先または未割当
+ * @returns 本人用の取り込みキー。別人ならnull
+ * @example await fetchFavoriteImportOwner(identity, previous.owner);
+ */
+export async function fetchFavoriteImportOwner(identity: string, previousOwner: string | null): Promise<string | null> {
+  let proof: string | undefined;
+  if (previousOwner !== null) {
+    const data = new TextEncoder().encode(`${identity}\0${previousOwner}`);
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    proof = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }
+  const { owner } = await requestPrivateData<{ owner: unknown }>("favorites/import-owner", identity, "GET", undefined, proof);
+  if (owner === null || (typeof owner === "string" && /^[A-Za-z0-9_-]{43}$/.test(owner))) return owner;
+  throw new Error("取り込み先を確認できません。");
 }
 
 /**
@@ -98,8 +126,8 @@ export async function fetchUserFavorites(identity: string): Promise<Favorite[]> 
  *
  * @example await addFavorite(user.id, 10);
  */
-export async function addFavorite(identity: string, spotId: number): Promise<Favorite | null> {
-  const result = await requestPrivateData<{ items: Favorite[] }>("favorites", identity, "PUT", { spotId });
+export async function addFavorite(identity: string, spotId: number): Promise<SavedSpot | null> {
+  const result = await requestPrivateData<{ items: SavedSpot[] }>("favorites", identity, "PUT", { spotId });
   return result.items.find((item) => item.spot_id === spotId) ?? null;
 }
 
@@ -131,6 +159,9 @@ export async function removeFavorite(identity: string, spotId: number): Promise<
 export async function mergeFavorites(identity: string, spotIds: number[]): Promise<number[]> {
   if (!spotIds.length) return [];
   const result = await requestPrivateData<{ persistedSpotIds: number[] }>("favorites", identity, "POST", { spotIds });
+  if (!Array.isArray(result.persistedSpotIds) || result.persistedSpotIds.some(id => !spotIds.includes(id))) {
+    throw new Error("保存結果を確認できません。再試行してください。");
+  }
   return result.persistedSpotIds;
 }
 
@@ -157,16 +188,36 @@ export async function fetchStampCatalog(): Promise<StampCatalog> {
   }
 }
 
+/**
+ * 一覧の件数・取得日・地図に使える市町村記録かを確認する。
+ * @param item - 本人APIから受け取った記録
+ * @returns 対象自治体と日付が有効で、地点が未保存または有効な緯度経度ならtrue
+ * @example isMunicipalRecord(result.item);
+ */
+function isMunicipalRecord(item: MunicipalStamp | null | undefined): boolean {
+  if (!item || !manifest.municipalities.some(city => city.code === item.municipality_code)) return false;
+  const { collected_on: date, approximate_lat: lat, approximate_lng: lng } = item;
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))
+    || new Date(date).toISOString().slice(0, 10) !== date) return false;
+  if (lat === null || lng === null) return lat === null && lng === null;
+  return isStampLocation({ lat, lng });
+}
+
 /** @param identity - 開始時の本人ID @returns 本人の市町村記録 @example fetchMunicipalStamps(user.id); */
-export async function fetchMunicipalStamps(identity: string): Promise<import("./types").MunicipalStamp[]> {
-  const result = await requestPrivateData<{items: import("./types").MunicipalStamp[]}>("municipal-stamps", identity);
+export async function fetchMunicipalStamps(identity: string): Promise<MunicipalStamp[]> {
+  const result = await requestPrivateData<{items: MunicipalStamp[]}>("municipal-stamps", identity);
+  if (!Array.isArray(result.items) || !result.items.every(isMunicipalRecord)
+    || new Set(result.items.map(item => item.municipality_code)).size !== result.items.length) {
+    throw new Error("市町村の記録を確認できません。再試行してください。");
+  }
   return result.items;
 }
 /** @param identity - 本人ID @param fix - 明示取得した測位 @param saveLocation - 地点保存の同意 @returns 保存確認済み記録 @example collectMunicipalStamp(id, position, false); */
-export async function collectMunicipalStamp(identity: string, fix: GeolocationPosition, saveLocation: boolean): Promise<import("./types").MunicipalStamp> {
-  const result = await requestPrivateData<{item: import("./types").MunicipalStamp}>("municipal-stamps", identity, "POST", {
+export async function collectMunicipalStamp(identity: string, fix: GeolocationPosition, saveLocation: boolean): Promise<MunicipalStamp> {
+  const result = await requestPrivateData<{item: MunicipalStamp}>("municipal-stamps", identity, "POST", {
     lat: fix.coords.latitude, lng: fix.coords.longitude, accuracy: fix.coords.accuracy, timestamp: fix.timestamp, saveLocation,
   });
+  if (!isMunicipalRecord(result.item)) throw new Error("保存結果を確認できません。再試行してください。");
   return result.item;
 }
 /** @param identity - 本人ID @param municipalityCode - 削除する市町村 @returns 完了 @example deleteMunicipalStamp(id, "03201"); */

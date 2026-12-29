@@ -7,7 +7,7 @@
 | 対象 | 紹介の確認元 | 利用条件の確認元 |
 | --- | --- | --- |
 | そばっち | [いわての旅](https://iwatetabi.jp/wanko/introduction) | [わんこきょうだい利用規約](https://iwatetabi.jp/wanko/condition) |
-| カリンちゃん | [遠野市プロフィール](https://www.city.tono.iwate.jp/index.cfm/25,41085,238,673,html) | [遠野市のマーク取り扱い](https://www.city.tono.iwate.jp/index.cfm/25,41090,238,673,html) |
+| カリンちゃん | [遠野市プロフィール](https://www.city.tono.lg.jp/kanko-bunka/kanko-pr/5/627.html) | [遠野市のマーク取り扱い](https://www.city.tono.lg.jp/kanko-bunka/kanko-pr/5/638.html) |
 | ケロ平 | [岩手県プロフィール・利用案内](https://www.pref.iwate.jp/kensei/seisaku/manga/1011952.html) | 同ページの規程・デザイン仕様 |
 | えんぞー | [全国町村会・普代村公認キャラクター紹介](https://www.zck.or.jp/site/local-mascot/32839.html) | 3D化・配布を認める公開条件は今回の調査では未確認 |
 | ごしょどん | [一戸町プロフィール](https://www.town.ichinohe.iwate.jp/soshikikarasagasu/sekaiisanka/sekaiisan/goshodon/index.html) | 同ページの「デザイン使用、着ぐるみ貸出について」 |
@@ -20,7 +20,7 @@
 
 遠野市の上記プロフィールで、遠野くるりん号のイメージキャラクターとして紹介されるピンク色のキャラクター。遠野くるりん号は平成26年度の運行で、現在は廃止と明記されているため、現行交通サービスと案内しない。
 
-- 参照画像: [遠野市のプロフィール掲載画像](https://www.city.tono.iwate.jp/images/content/41085/20140704-141701.png)（ページ内リンク。画像をアプリへ転載していない）
+- 参照画像: [遠野市のプロフィール掲載画像](https://www.city.tono.lg.jp/material/images/group/16/20140704-141701.png)（ページ内リンク。画像をアプリへ転載していない）
 - 遠野市の取り扱いページはカリンちゃんのマーク使用申請を案内している。くるりんちゃんの3D化・配布・合成写真への適用は未確認。
 - 既存カリンちゃんモデルを色だけ変えて公式形状とみなさない。正面・側面・背面資料と改変可能範囲、モデル配布、ユーザー撮影物の共有範囲を確認してから制作する。
 

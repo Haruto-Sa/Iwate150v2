@@ -209,7 +209,7 @@ export default function CameraEditPage() {
       <div
         ref={stageRef}
         onPointerMove={handlePointerMove}
-        onClick={() => {
+        onPointerDown={() => {
           setActiveItemId(null);
           setActiveItemType(null);
         }}

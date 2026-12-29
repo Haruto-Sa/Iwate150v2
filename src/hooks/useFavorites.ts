@@ -5,6 +5,7 @@ import { useAuthSession } from "@/components/auth/SessionProvider";
 import { GUEST_FAVORITES_KEY } from "@/lib/config";
 import {
   addFavorite,
+  fetchFavoriteImportOwner,
   fetchStampCatalog,
   fetchUserFavorites,
   mergeFavorites,
@@ -115,6 +116,7 @@ export function useFavorites(): FavoritesState {
   const [spots, setSpots] = useState<Spot[]>([]);
   const [legacyIds, setLegacyIds] = useState<number[]>([]);
   const [importedIds, setImportedIds] = useState<number[]>([]);
+  const [importTarget, setImportTarget] = useState<{ owner: string; previous: string | null } | null>(null);
   const [hasOtherLegacyOwner, setHasOtherLegacyOwner] = useState(false);
   const [loadedIdentity, setLoadedIdentity] = useState<
     string | null | undefined
@@ -141,6 +143,7 @@ export function useFavorites(): FavoritesState {
     setSpots([]);
     setLegacyIds([]);
     setImportedIds([]);
+    setImportTarget(null);
     setHasOtherLegacyOwner(false);
   }
 
@@ -168,12 +171,15 @@ export function useFavorites(): FavoritesState {
         setSpots(publicSpots);
         if (identity) {
           const previous = readLegacyFavorites();
-          const otherOwner = Boolean(
-            previous.owner && previous.owner !== identity,
-          );
-          setHasOtherLegacyOwner(otherOwner && previous.ids.length > 0);
-          setLegacyIds(otherOwner ? [] : previous.ids);
-          setImportedIds(readImportedIds(identity));
+          if (!previous.ids.length) return;
+          const owner = await fetchFavoriteImportOwner(identity, previous.owner);
+          if (cancelled) return;
+          setHasOtherLegacyOwner(owner === null);
+          if (owner) {
+            setImportTarget({ owner, previous: previous.owner });
+            setLegacyIds(previous.ids);
+            setImportedIds(readImportedIds(previous.owner ?? owner));
+          }
         }
       } catch {
         if (!cancelled) {
@@ -266,6 +272,7 @@ export function useFavorites(): FavoritesState {
   async function importLegacyFavorites(): Promise<void> {
     if (
       !identity ||
+      !importTarget ||
       !isReady ||
       loadFailed ||
       busy.current ||
@@ -279,9 +286,9 @@ export function useFavorites(): FavoritesState {
       setError(null);
       setNotice(null);
       const latest = readLegacyFavorites();
-      if (latest.owner && latest.owner !== identity)
-        throw new Error("Different owner");
-      const alreadyImported = readImportedIds(identity);
+      const { owner, previous } = importTarget;
+      if (latest.owner !== previous) throw new Error("Different owner");
+      const alreadyImported = readImportedIds(previous ?? owner);
       const approved = legacySpots
         .map((spot) => spot.id)
         .filter(
@@ -289,17 +296,22 @@ export function useFavorites(): FavoritesState {
         );
       if (!approved.length) throw new Error("Device data changed");
       // 応答が消失しても別アカウントに再送しない。元の保存内容は変更しない。
-      window.localStorage.setItem(LEGACY_OWNER_KEY, identity);
+      // 旧形式から切り替える場合は先に取り込み済みの記録を引き継ぐ。
+      if (previous && previous !== owner && alreadyImported.length) {
+        window.localStorage.setItem(legacyImportedKey(owner), JSON.stringify(alreadyImported));
+      }
+      window.localStorage.setItem(LEGACY_OWNER_KEY, owner);
+      setImportTarget({ owner, previous: owner });
       const persisted = await mergeFavorites(identity, approved);
       const confirmed = approved.filter((id) => persisted.includes(id));
       const imported = [
-        ...new Set([...readImportedIds(identity), ...confirmed]),
+        ...new Set([...readImportedIds(owner), ...confirmed]),
       ];
       let recorded = true;
       try {
         // 応答中にアカウントが切り替わっても、元の本人に紐づく記録だけ残す。
         window.localStorage.setItem(
-          legacyImportedKey(identity),
+          legacyImportedKey(owner),
           JSON.stringify(imported),
         );
       } catch {

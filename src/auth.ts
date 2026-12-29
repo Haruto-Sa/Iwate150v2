@@ -3,6 +3,7 @@ import GitHub from "next-auth/providers/github";
 import Google from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers";
 import { authRedirect } from "@/lib/authOrigin";
+import { accountSubject, browserSessionId } from "@/lib/browserSessionId";
 import { oauthIdentity } from "@/lib/oauthIdentity";
 import { syncAppUserFromIdentity } from "@/lib/authServer";
 
@@ -37,7 +38,10 @@ function buildProviders(): Provider[] {
   return providers;
 }
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+const providers = buildProviders();
+
+// Auth.js は HTTP ハンドラーには Request を、サーバーの auth() には undefined を渡す。
+export const { handlers, auth, signIn, signOut } = NextAuth((request) => ({
   // NextAuthの旧URL設定も信頼済み設定として扱う。API入口で形式・originを検証する。
   trustHost: process.env.NEXTAUTH_URL ? true : undefined,
   session: {
@@ -48,7 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: "/login",
     verifyRequest: "/login?sent=1",
   },
-  providers: buildProviders(),
+  providers,
   callbacks: {
     /**
      * ログイン後の遷移先を同一サイトに限定する。
@@ -73,12 +77,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       delete token.displayName;
       // 検証済みOAuth callbackでのみIDを確定。クライアントのsession updateは信用しない。
       if (account && (account.provider === "google" || account.provider === "github")) {
-        token.sub = oauthIdentity(account.provider, account.providerAccountId);
-        const appUser = await syncAppUserFromIdentity({ identityId: token.sub });
-        token.role = appUser?.role ?? "user";
+        const identityId = oauthIdentity(account.provider, account.providerAccountId);
+        const appUser = await syncAppUserFromIdentity({ identityId });
+        if (!appUser || !Number.isSafeInteger(appUser.id) || appUser.id <= 0) {
+          throw new Error("Unable to confirm the signed-in account");
+        }
+        token.appUserId = appUser.id;
+        token.sub = accountSubject(identityId, appUser.id);
+        token.role = appUser.role;
       }
+      // 古いCookieを現在の登録行に結び直さず、OAuthでの再認証を求める。
+      if (!token.appUserId || !Number.isSafeInteger(token.appUserId) || token.appUserId < 1 ||
+          typeof token.sub !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token.sub)) return null;
       // Auth.js は確認ごとに exp を再発行する。初回の署名済み期限を保持し、
-      // 旧Cookieも導入時点で残っていた有効期間を超えて延長しない。
+      // 更新時にも期限を延長しない。
       if (token.exp !== undefined) {
         const deadline = Math.min(token.sessionDeadline ?? token.exp, token.exp);
         if (!Number.isSafeInteger(deadline) || deadline <= Math.floor(Date.now() / 1000)) return null;
@@ -87,7 +99,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token;
     },
     /**
-     * クライアントへ返す session を整形する。
+     * DB照合用IDはサーバーの auth() にだけ返す。
      *
      * @param params - NextAuth callback params
      * @returns session
@@ -95,15 +107,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
      * await callbacks.session(params);
      */
     async session({ session, token }) {
+      const expires = token.sessionDeadline === undefined
+        ? session.expires
+        : new Date(token.sessionDeadline * 1000).toISOString();
+      const identity = typeof token.sub === "string" ? token.sub : "";
       return {
-        expires: token.sessionDeadline === undefined
-          ? session.expires
-          : new Date(token.sessionDeadline * 1000).toISOString(),
+        expires,
         user: {
-          id: typeof token.sub === "string" ? token.sub : "",
+          id: request && identity ? browserSessionId(identity, expires) : identity,
+          ...(!request && { appUserId: token.appUserId }),
           role: token.role === "admin" || token.role === "super_admin" ? token.role : "user",
         },
       };
     },
   },
-});
+}));

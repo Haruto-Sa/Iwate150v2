@@ -1,5 +1,7 @@
 import "server-only";
 import { auth } from "@/auth";
+import { assertBrowserSession } from "./browserSessionId";
+import { fetchSessionOwner } from "./sessionOwner";
 import { getServerAdminClient } from "./authServer";
 import { ApiError, assertSameOrigin, readLimitedJson } from "./apiGuards";
 import { privateJson } from "./privateUserApi";
@@ -20,17 +22,17 @@ export async function handleMunicipalStamps(request: Request) {
     const session = await auth();
     const identity = session?.user?.id;
     if (!identity) throw new ApiError(401, "ログインが必要です。");
-    if (request.headers.get("x-session-user") !== identity) throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
+    assertBrowserSession(request, identity, session.expires);
     if (new URL(request.url).search) throw new ApiError(400, "検索条件が不正です。");
     if (request.method !== "GET") assertSameOrigin(request);
     const client = getServerAdminClient();
     if (!client) throw new ApiError(503, "保存サービスを利用できません。");
-    const { data: owner, error: ownerError } = await client.from("users").select("id").eq("auth_id", identity).maybeSingle();
-    if (ownerError || !owner || !Number.isSafeInteger(owner.id) || owner.id <= 0) throw new ApiError(503, "本人情報を確認できません。");
+    const owner = await fetchSessionOwner(session.user);
+    if (!owner) throw new ApiError(503, "本人情報を確認できません。");
     if (request.method === "GET") {
       const { data, error } = await client.from("municipal_stamps").select(fields).eq("user_id", owner.id).order("municipality_code").limit(33);
-      if (error) throw new ApiError(503, "市町村の記録を取得できません。再試行してください。");
-      return privateJson({ items: data ?? [] });
+      if (error || !Array.isArray(data)) throw new ApiError(503, "市町村の記録を取得できません。再試行してください。");
+      return privateJson({ items: data });
     }
     if (request.method === "DELETE") {
       const body = await readLimitedJson(request, ["municipalityCode"]);

@@ -1,6 +1,8 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
+import { assertBrowserSession } from "./browserSessionId";
+import { fetchSessionOwner } from "./sessionOwner";
 import { getServerAdminClient } from "@/lib/authServer";
 import { ApiError, assertSameOrigin, readLimitedJson } from "@/lib/apiGuards";
 
@@ -29,17 +31,17 @@ export async function deleteOwnData(request: Request): Promise<NextResponse> {
     const session = await auth();
     const identity = session?.user?.id;
     if (!identity) throw new ApiError(401, "ログインが必要です。");
-    if (request.headers.get("x-session-user") !== identity) {
-      throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
-    }
+    assertBrowserSession(request, identity, session.expires);
     assertSameOrigin(request);
     if (new URL(request.url).search) throw new ApiError(400, "検索条件が不正です。");
     const body = await readLimitedJson(request, ["confirmation"]);
     if (body.confirmation !== "delete") throw new ApiError(400, "削除の確認が必要です。");
     const client = getServerAdminClient();
     if (!client) throw new ApiError(503, "保存サービスを利用できません。");
-    // users.auth_idは一意。stamps/favoritesのON DELETE CASCADEと同じトランザクションで処理する。
-    const { error } = await client.from("users").delete().eq("auth_id", identity);
+    const owner = await fetchSessionOwner(session.user);
+    if (!owner) return privateJson({ success: true }); // 同じ削除の再送
+    // 確認後に再登録されても新しい行を削除しない。本人記録は外部キーで連動する。
+    const { error } = await client.from("users").delete().eq("id", owner.id).eq("auth_id", owner.auth_id);
     if (error) throw new ApiError(503, "削除できませんでした。再試行してください。");
     return privateJson({ success: true });
   } catch (error) {
@@ -72,28 +74,25 @@ export async function handlePrivateRecords(request: Request, table: "favorites" 
     const session = await auth();
     const identity = session?.user?.id;
     if (!identity) throw new ApiError(401, "ログインが必要です。");
-    // リクエスト開始後にCookieの利用者が変わった場合も旧画面の操作を適用しない。
-    const expectedIdentity = request.headers.get("x-session-user");
-    if (expectedIdentity && expectedIdentity !== identity) throw new ApiError(409, "利用者が変更されました。再読み込みしてください。");
+    const url = new URL(request.url);
+    if ([...url.searchParams.keys()].some((key) => key !== "offset")) throw new ApiError(400, "検索条件が不正です。");
+    assertBrowserSession(request, identity, session.expires);
     if (request.method !== "GET") {
       assertSameOrigin(request);
     }
-    const url = new URL(request.url);
-    if ([...url.searchParams.keys()].some((key) => key !== "offset")) throw new ApiError(400, "検索条件が不正です。");
     const client = getServerAdminClient();
     if (!client) throw new ApiError(503, "保存サービスを利用できません。");
-    const { data: owner, error: ownerError } = await client.from("users").select("id").eq("auth_id", identity).maybeSingle();
-    if (ownerError || !owner || !Number.isSafeInteger(owner.id) || owner.id <= 0) throw new ApiError(503, "利用者情報を確認できません。");
+    const owner = await fetchSessionOwner(session.user);
+    if (!owner) throw new ApiError(503, "利用者情報を確認できません。");
 
     if (request.method === "GET") {
       const rawOffset = url.searchParams.get("offset") ?? "0";
       const offset = Number(rawOffset);
       if (!/^\d+$/.test(rawOffset) || !Number.isSafeInteger(offset) || offset > 100_000) throw new ApiError(400, "ページが不正です。");
-      const { data, error } = await client.from(table).select("id,user_id,spot_id,created_at")
+      const { data, error } = await client.from(table).select("spot_id")
         .eq("user_id", owner.id).order("id", { ascending: false }).range(offset, offset + PAGE_SIZE);
-      if (error) throw new ApiError(503, "一覧を取得できません。");
-      const rows = data ?? [];
-      return privateJson({ items: rows.slice(0, PAGE_SIZE), nextOffset: rows.length > PAGE_SIZE ? offset + PAGE_SIZE : null });
+      if (error || !Array.isArray(data)) throw new ApiError(503, "一覧を取得できません。");
+      return privateJson({ items: data.slice(0, PAGE_SIZE), nextOffset: data.length > PAGE_SIZE ? offset + PAGE_SIZE : null });
     }
     const body = await readLimitedJson(request, request.method === "POST" && table === "favorites" ? ["spotIds"] : ["spotId"]);
     if (request.method === "DELETE" && table === "favorites") {
@@ -111,10 +110,10 @@ export async function handlePrivateRecords(request: Request, table: "favorites" 
     const { error } = await client.from(table).upsert(ids.map((id) => ({ user_id: owner.id, spot_id: id })),
       { onConflict: "user_id,spot_id", ignoreDuplicates: true });
     if (error) throw new ApiError(error.code === "23503" ? 404 : 503, "保存できませんでした。");
-    const { data, error: readError } = await client.from(table).select("id,user_id,spot_id,created_at")
+    const { data, error: readError } = await client.from(table).select("spot_id")
       .eq("user_id", owner.id).in("spot_id", ids);
-    if (readError) throw new ApiError(503, "保存結果を確認できません。再試行してください。");
-    return privateJson({ items: data ?? [], persistedSpotIds: (data ?? []).map((row) => row.spot_id) });
+    if (readError || !Array.isArray(data)) throw new ApiError(503, "保存結果を確認できません。再試行してください。");
+    return privateJson({ items: data, persistedSpotIds: data.map((row) => row.spot_id) });
   } catch (error) {
     return privateJson({ error: error instanceof ApiError ? error.message : "保存サービスを利用できません。" }, error instanceof ApiError ? error.status : 503);
   }

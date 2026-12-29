@@ -99,7 +99,7 @@ export default async function SpotDetailPage({ params }: PageProps) {
 
       <section className="overflow-hidden rounded-[32px] border border-app-line/10 bg-app-surface shadow-sm">
         {imageUrl && <div className="relative aspect-[3/2] max-h-[32rem] w-full bg-app-surface-tint"><TravelImage src={imageUrl} alt={spot.name} sizes="(max-width: 1152px) 100vw, 1152px" /></div>}
-        <div className="space-y-5 p-5 sm:p-8">
+        <div className="space-y-5 p-[min(1.25rem,20px)] sm:p-8">
           <div>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-app-accent-ink">
               <span>{city?.name ?? "岩手県"}</span>
@@ -111,7 +111,7 @@ export default async function SpotDetailPage({ params }: PageProps) {
           <div className="flex flex-wrap items-center gap-3 [&>a]:mt-0 [&>button]:mt-0">
             <FavoriteToggleButton spotId={spot.id} isSample={spot.isSample} />
             {shareUrl && <ShareButton title={spot.name} text={spot.name} url={shareUrl} />}
-            <Link href="/camera" className="action-link action-link-secondary"><Camera className="h-4 w-4 shrink-0" aria-hidden="true" />写真を撮る</Link>
+            <Link href="/camera" className="action-link action-link-secondary !gap-2 !px-3"><Camera className="h-4 w-4 shrink-0" aria-hidden="true" />写真を撮る</Link>
           </div>
           <SpotLocation spot={spot} />
         </div>

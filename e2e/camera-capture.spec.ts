@@ -44,6 +44,85 @@ test("カメラ映像を撮影して編集・PNG保存へ進める", async ({ pa
   expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto")?.startsWith("data:image/png;base64,"))).toBe(true);
 });
 
+for (const failure of ["容量超過", "PNG生成失敗"]) {
+  test(`写真の一時保存が${failure}なら前回の写真とメタデータを保持し、再撮影できる`, async ({ page }) => {
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeEnabled({ timeout: 15000 });
+    const previous = {
+      capturedPhoto: "data:image/png;base64,YQ==",
+      capturedModels: '["sobacchi"]',
+      capturedDetection: '{"x":0.2,"y":0.3,"width":0.1,"height":0.2}',
+    };
+    await page.evaluate(({ snapshot, failure }) => {
+      for (const [key, value] of Object.entries(snapshot)) sessionStorage.setItem(key, value);
+      if (failure === "PNG生成失敗") {
+        const encode = HTMLCanvasElement.prototype.toDataURL;
+        HTMLCanvasElement.prototype.toDataURL = function () {
+          HTMLCanvasElement.prototype.toDataURL = encode;
+          return "data:,";
+        };
+        return;
+      }
+      const original = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === sessionStorage && key === "capturedPhoto") {
+          Storage.prototype.setItem = original;
+          throw new DOMException("No space left", "QuotaExceededError");
+        }
+        return original.call(this, key, value);
+      };
+    }, { snapshot: previous, failure });
+    await shutter.click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("一時保存できませんでした");
+    await expect(page).toHaveURL(/\/camera$/);
+    expect(await page.evaluate((keys) => Object.fromEntries(
+      keys.map((key) => [key, sessionStorage.getItem(key)]),
+    ), Object.keys(previous))).toEqual(previous);
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto"))).not.toBe(previous.capturedPhoto);
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedDetection"))).toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem("capturedModels"))).toBe("[]");
+  });
+}
+
+test("縦から横に回転しても3D描画領域はカメラ映像に一致する", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/camera");
+  await expect(page.getByRole("button", { name: "写真を撮る", exact: true })).toBeEnabled({ timeout: 15000 });
+  for (const [width, height] of [[390, 844], [844, 390], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.locator("video").evaluate((video) => {
+      const canvas = video.nextElementSibling as HTMLCanvasElement;
+      const ratio = Math.min(devicePixelRatio, 2);
+      return [
+        Math.abs(canvas.clientWidth - video.clientWidth),
+        Math.abs(canvas.clientHeight - video.clientHeight),
+        Math.abs(canvas.width - video.clientWidth * ratio),
+        Math.abs(canvas.height - video.clientHeight * ratio),
+      ].every((difference) => difference <= 1);
+    })).toBe(true);
+  }
+});
+
+test("横持ちでカメラを切り替えるとタイマーを取り消して映像を再開する", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/camera");
+  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  const track = await page.locator("video").evaluateHandle((video) => ((video as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]);
+  await page.getByRole("button", { name: "10秒", exact: true }).click();
+  await shutter.click();
+  await expect(page.getByRole("button", { name: "タイマーを取り消す" })).toBeVisible();
+  const switcher = page.getByRole("button", { name: "カメラ切替" });
+  await expect(switcher).toBeVisible();
+  await switcher.click();
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  expect(await track.evaluate((original) => original.readyState)).toBe("ended");
+  expect(await page.evaluate(() => sessionStorage.getItem("capturedPhoto"))).toBeNull();
+});
+
 test("3秒後に撮影し、10秒予約は取り消せる", async ({ page }) => {
   await page.goto("/camera");
   const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
@@ -161,6 +240,76 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
 test.describe("モデルの通信障害", () => {
   // 通常の撮影/PWAはSW有効。HTTP障害注入のみSW非対応環境で検証する。
   test.use({ serviceWorkers: "block" });
+  test("再生直後のリスナー登録前に映像がmuteされても再試行できる", async ({ page }) => {
+    await page.addInitScript(() => {
+      Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
+      const play = HTMLMediaElement.prototype.play;
+      // 初回の再生完了とReactのリスナー登録の間に、映像が中断するケースを再現する。
+      HTMLMediaElement.prototype.play = async function () {
+        await play.call(this);
+        if (!(this.srcObject instanceof MediaStream)) return;
+        HTMLMediaElement.prototype.play = play;
+        const track = this.srcObject.getVideoTracks()[0];
+        Object.defineProperty(track, "muted", { value: true });
+        track.dispatchEvent(new Event("mute"));
+      };
+    });
+    await page.goto("/camera");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("カメラが停止しました", { timeout: 15000 });
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeDisabled();
+    await page.getByRole("button", { name: "もう一度試す", exact: true }).click();
+    await expect(shutter).toBeEnabled();
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+  });
+
+  for (const [event, recording] of [["ended", false], ["mute", false], ["ended", true]] as const) {
+    test(`顔検出の準備中に映像が${event}になっても${recording ? "未完成の動画を破棄して再録画" : "すぐ再試行して写真撮影"}できる`, async ({ page }, testInfo) => {
+      await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
+      // 最初のWorkerだけreadyを保留し、20秒の初期化期限より先に再試行する。
+      await page.route("**/mediapipe/face_mesh/worker.js", route => route.fulfill({
+        contentType: "application/javascript", body: "self.onmessage = () => {};",
+      }), { times: 1 });
+      await page.goto("/camera");
+      const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+      const record = page.getByRole("button", { name: "録画を開始", exact: true });
+      await expect(shutter).toBeEnabled({ timeout: 15000 });
+      await page.waitForFunction(() => performance.getEntriesByName("iwate-camera:face:initialize:start").length > 0);
+      if (recording) {
+        await requireRecordingSupport(page, testInfo);
+        await page.getByRole("button", { name: "動画", exact: true }).click();
+        await record.click();
+        await expect(page.getByRole("status").filter({ hasText: "1秒 / 10秒" })).toBeVisible();
+      }
+      expect(await page.evaluate(() => performance.getEntriesByName("iwate-camera:face:initialize:end"))).toHaveLength(0);
+      const video = page.locator("video");
+      const original = await video.evaluateHandle(element => ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]);
+      await original.evaluate((track, event) => {
+        if (event === "ended") track.stop();
+        track.dispatchEvent(new Event(event));
+      }, event);
+      await expect(page.getByRole("main").getByRole("alert")).toContainText("カメラが停止しました");
+      expect(await original.evaluate(track => track.readyState)).toBe("ended");
+      await page.getByRole("button", { name: "もう一度試す", exact: true }).click();
+      await expect(recording ? record : shutter).toBeEnabled({ timeout: 5000 });
+      expect(await video.evaluate((element, old) => {
+        const track = ((element as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0];
+        return track !== old && track.readyState === "live";
+      }, original)).toBe(true);
+      if (recording) {
+        await expect(page.getByLabel("撮影した動画", { exact: true })).toHaveCount(0);
+        await record.click();
+        await expect(page.getByRole("button", { name: "録画を停止", exact: true })).toBeEnabled();
+      } else {
+        await shutter.click();
+        await expect(page).toHaveURL(/\/camera\/edit$/);
+        await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+      }
+    });
+  }
+
   test("WorkerでWebGLを使えない場合も既存の顔検出で撮影できる", async ({ page }) => {
     test.setTimeout(45000);
     await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, "serviceWorker"); });
@@ -373,9 +522,14 @@ test("バックグラウンド移行で未完成の動画を破棄し、再録�
   await requireRecordingSupport(page, testInfo);
   await page.getByRole("button", { name: "動画", exact: true }).click();
   await page.getByRole("button", { name: "録画を開始", exact: true }).click();
+  const original = await page.locator("video").evaluateHandle((video) => ((video as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]);
   await page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
     document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => original.evaluate((track) => track.readyState)).toBe("ended");
+  expect(await page.locator("video").evaluate((video) => (video as HTMLVideoElement).srcObject)).toBeNull();
+  await page.evaluate(() => {
     Reflect.deleteProperty(document, "hidden");
     document.dispatchEvent(new Event("visibilitychange"));
   });
@@ -410,9 +564,32 @@ test("録画形式を判定できない端末でも写真を撮って編集へ�
   await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
 });
 
-test.describe("モデル配置の余白", () => {
+test("録画形式の判定が例外でも写真を撮って編集へ進める", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, "captureStream", { configurable: true, value: () => new MediaStream() });
+    Object.defineProperty(window, "MediaRecorder", {
+      configurable: true,
+      value: Object.assign(class {}, {
+        isTypeSupported: () => {
+          sessionStorage.setItem("recording-probe", "attempted");
+          throw new DOMException("Recording unavailable", "NotSupportedError");
+        },
+      }),
+    });
+  });
+  await page.goto("/camera");
+  const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+  await expect(shutter).toBeEnabled({ timeout: 15000 });
+  expect(await page.evaluate(() => sessionStorage.getItem("recording-probe"))).toBe("attempted");
+  await expect(page.getByRole("button", { name: "動画", exact: true })).toHaveCount(0);
+  await shutter.click();
+  await expect(page).toHaveURL(/\/camera\/edit$/);
+  await expect(page.getByRole("img", { name: "撮影した岩手旅の写真" })).toBeVisible();
+});
+
+test.describe("3Dモデルの撮影", () => {
   test.use({ serviceWorkers: "block" });
-  test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {
+  test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       Reflect.deleteProperty(Navigator.prototype, "serviceWorker");
       const OriginalWorker = window.Worker;
@@ -438,6 +615,66 @@ test.describe("モデル配置の余白", () => {
           else { data.image.close(); self.postMessage({type:'result',multiFaceLandmarks:[face.map(([x,y])=>({x,y,z:0}))]}); }
         };`,
     }));
+  });
+
+  test("3D表示の初期化失敗時も通常撮影が可能で、再試行後にモデルを撮影できる", async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = new Proxy(original, {
+        apply(target, canvas, args) {
+          if (String(args[0]).startsWith("webgl")) return null;
+          return Reflect.apply(target, canvas, args);
+        },
+      });
+      Object.assign(window, { restoreWebGL: () => { HTMLCanvasElement.prototype.getContext = original; } });
+    });
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    const model = page.getByRole("button", { name: "そばっち", exact: true });
+    const error = page.getByRole("alert").filter({ hasText: "3D表示を開始できませんでした" });
+    await expect(error).toBeVisible({ timeout: 15000 });
+    await expect(shutter).toBeEnabled();
+    await expect(model).toBeDisabled();
+    await page.evaluate(() => (window as unknown as { restoreWebGL: () => void }).restoreWebGL());
+    await page.getByRole("button", { name: "読み込み直す" }).click();
+    await expect(error).toHaveCount(0);
+    await model.click();
+    await expect(page.getByRole("status").filter({ hasText: "少し離れる" })).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => (window as unknown as { layoutTestWorker: Worker }).layoutTestWorker.postMessage({ type: "resize-fixture" }));
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("capturedModels")!))).toEqual(["sobacchi"]);
+  });
+
+  test("3D表示の中断で予約を取り消し、自動復帰または選択解除で撮影できる", async ({ page }) => {
+    await page.goto("/camera");
+    const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
+    await expect(shutter).toBeEnabled({ timeout: 15000 });
+    await page.getByRole("button", { name: "そばっち", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "少し離れる" })).toBeVisible({ timeout: 15000 });
+    await page.evaluate(() => (window as unknown as { layoutTestWorker: Worker }).layoutTestWorker.postMessage({ type: "resize-fixture" }));
+    await page.getByRole("button", { name: "10秒", exact: true }).click();
+    await shutter.click();
+    const countdown = page.getByRole("status", { name: /秒後に撮影$/ });
+    await expect(countdown).toBeVisible();
+    const overlay = page.locator("video + canvas");
+    const error = page.getByRole("alert").filter({ hasText: "3D表示が中断されました" });
+    await overlay.dispatchEvent("webglcontextlost");
+    await expect(error).toBeVisible();
+    await expect(countdown).toHaveCount(0);
+    await expect(shutter).toBeDisabled();
+    await overlay.dispatchEvent("webglcontextrestored");
+    await expect(error).toHaveCount(0);
+    await expect(shutter).toBeEnabled();
+    await overlay.dispatchEvent("webglcontextlost");
+    await page.getByRole("button", { name: "キャラクターを外す" }).click();
+    await page.getByRole("button", { name: "オフ", exact: true }).click();
+    await shutter.click();
+    await expect(page).toHaveURL(/\/camera\/edit$/);
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("capturedModels")!))).toEqual([]);
+  });
+
+  test("余白がない間は撮影を止め、顔が小さくなるとモデル付きで撮影できる", async ({ page }) => {
     await page.goto("/camera");
     const shutter = page.getByRole("button", { name: "写真を撮る", exact: true });
     await expect(shutter).toBeEnabled({ timeout: 15000 });

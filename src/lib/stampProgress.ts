@@ -1,6 +1,25 @@
-import type { City, Spot, Stamp } from "./types";
+import type { City, SavedSpot, Spot } from "./types";
 
 export const STAMP_RADIUS_METERS = 200;
+
+/**
+ * @param accuracy - 測位精度（m）
+ * @returns 市町村の押印で利用できる精度ならtrue
+ * @example isMunicipalAccuracy(10);
+ */
+export function isMunicipalAccuracy(accuracy: unknown): accuracy is number {
+  return typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy > 0 && accuracy <= 100;
+}
+
+/**
+ * @param timestamp - 測位時刻（ミリ秒）
+ * @param now - 判定時刻
+ * @returns 過去60秒以内で端末の時計の進みが5秒以内ならtrue
+ * @example isFreshMunicipalFix(position.timestamp, Date.now());
+ */
+export function isFreshMunicipalFix(timestamp: unknown, now: number): boolean {
+  return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp <= now + 5000 && now - timestamp <= 60000;
+}
 
 /**
  * 地図と収集の対象にできる座標かを検証する。
@@ -28,7 +47,7 @@ export function isStampLocation(point: { lat: number; lng: number }): boolean {
 export function buildStampProgress(
   spots: Spot[],
   cities: City[],
-  stamps: Stamp[],
+  stamps: SavedSpot[],
 ) {
   const targets = [
     ...new Map(

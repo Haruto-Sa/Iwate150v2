@@ -3,12 +3,12 @@ import { ApiError, readLimitedJson } from "@/lib/apiGuards";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { AdminServerConfigError, AdminServerNotFoundError } from "@/lib/adminServer";
-import { fetchAppUserByIdentity } from "@/lib/authServer";
-import type { User } from "@/lib/types";
+import { fetchSessionOwner } from "@/lib/sessionOwner";
+import type { AdminUserSummary } from "@/lib/types";
 
 type StudioAccessResult =
   | {
-      currentUser: User;
+      currentUser: AdminUserSummary;
       response?: never;
     }
   | {
@@ -25,14 +25,13 @@ type StudioAccessResult =
  */
 export async function requireStudioApiAccess(): Promise<StudioAccessResult> {
   const session = await auth();
-  const identityId = session?.user?.id;
-  if (!identityId) {
+  if (!session?.user?.id) {
     return {
       response: NextResponse.json({ error: "Authentication required." }, { status: 401 }),
     };
   }
 
-  const currentUser = await fetchAppUserByIdentity(identityId);
+  const currentUser = await fetchSessionOwner(session.user).catch(() => null);
   if (!currentUser) {
     return {
       response: NextResponse.json({ error: "Profile not found." }, { status: 403 }),
@@ -45,7 +44,7 @@ export async function requireStudioApiAccess(): Promise<StudioAccessResult> {
     };
   }
 
-  return { currentUser };
+  return { currentUser: { id: currentUser.id, role: currentUser.role } };
 }
 
 /**

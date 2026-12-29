@@ -97,7 +97,7 @@
   --color-emerald-950: #172f26;
 }
 html {
-  scroll-padding-top: 6rem;
+  scroll-padding-top: calc(6rem + env(safe-area-inset-top, 0px));
   scroll-padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 body {
@@ -116,12 +116,21 @@ button {
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--app-highlight);
   outline-offset: 4px;
-  scroll-margin-block: 6rem;
+  scroll-margin-block: clamp(2.5rem, 25vh - 6rem, 6rem);
   scroll-margin-inline: 1rem;
 }
 /* 重なる地図マーカーでもキーボードで選んだ対象を前面に表示する。 */
 .leaflet-marker-icon:focus-visible {
   z-index: 2147483647 !important;
+}
+/* タイルの色やLeafletのCSS読込順に左右されず、出典を読めるようにする。 */
+:root .leaflet-container .leaflet-control-attribution {
+  background-color: var(--app-surface);
+  color: var(--app-ink);
+}
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--app-info);
+  text-decoration: underline;
 }
 button,
 a,
@@ -151,6 +160,22 @@ textarea {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
+}
+/* viewport-fit=cover。固定ナビと最前面のダイアログは body の余白を継承しない。 */
+body,
+.pb-safe,
+dialog.fixed {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+header.sticky {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+dialog.m-auto {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  width: calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
 }
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);

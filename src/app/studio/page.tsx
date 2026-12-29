@@ -2,7 +2,7 @@ import { BarChart3, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { StudioNav } from "@/components/studio/StudioNav";
-import { fetchAppUserByIdentity } from "@/lib/authServer";
+import { fetchSessionOwner } from "@/lib/sessionOwner";
 import { buildPageMetadata } from "@/lib/seo";
 import { fetchAdminDashboardStats, fetchManageableUsers } from "@/lib/adminDashboard";
 
@@ -22,12 +22,11 @@ export const metadata = buildPageMetadata({
  */
 export default async function StudioPage() {
   const session = await auth();
-  const identityId = session?.user?.id;
-  if (!identityId) {
+  if (!session?.user?.id) {
     notFound();
   }
 
-  const currentUser = await fetchAppUserByIdentity(identityId);
+  const currentUser = await fetchSessionOwner(session.user).catch(() => null);
   if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "super_admin")) {
     redirect("/studio/access?denied=1");
   }
@@ -71,7 +70,7 @@ export default async function StudioPage() {
         <div className="rounded-[28px] border border-app-line-soft bg-app-surface p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-app-ink-strong">現在の権限</h2>
           <p className="mt-3 text-sm leading-6 text-app-ink-muted">
-            {currentUser.email ?? currentUser.display_name}
+            利用者 #{currentUser.id}
           </p>
           <p className="mt-2 inline-flex rounded-full bg-app-surface-soft px-3 py-1 text-sm font-medium text-app-ink">
             {currentUser.role}
@@ -81,25 +80,22 @@ export default async function StudioPage() {
         <div className="rounded-[28px] border border-app-line-soft bg-app-surface p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-app-ink-strong">利用者</h2>
           <div className="mt-4 space-y-3">
-            {users.length > 0 ? (
+            {users === null ? (
+              <p role="alert" className="text-sm text-app-ink-muted">利用者一覧を取得できません。再読み込みしてください。</p>
+            ) : users.length > 0 ? (
               users.map((user) => (
                 <div
                   key={user.id}
                   className="flex items-center justify-between rounded-2xl border border-app-line-soft bg-app-surface-soft px-4 py-3"
                 >
-                  <div>
-                    <p className="text-sm font-medium text-app-ink-strong">
-                      {user.display_name || user.email || `User #${user.id}`}
-                    </p>
-                    {user.email && <p className="text-xs text-app-ink-muted">{user.email}</p>}
-                  </div>
+                  <p className="text-sm font-medium text-app-ink-strong">利用者 #{user.id}</p>
                   <span className="rounded-full bg-app-surface px-3 py-1 text-xs font-medium text-app-ink-muted">
                     {user.role}
                   </span>
                 </div>
               ))
             ) : (
-              <p className="text-sm text-app-ink-muted">ユーザー情報をまだ取得できていません。</p>
+              <p className="text-sm text-app-ink-muted">利用者はいません。</p>
             )}
           </div>
         </div>

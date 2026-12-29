@@ -34,7 +34,7 @@ export const characters: Character[] = [
     model_path: "/assets/characters/karin/karin.obj",
     mtl_path: "/assets/characters/karin/karin.mtl",
     thumbnail: "/assets/characters/previews/karin.png",
-    source_url: "https://www.city.tono.iwate.jp/index.cfm/25,41085,238,673,html",
+    source_url: "https://www.city.tono.lg.jp/kanko-bunka/kanko-pr/5/627.html",
     tags: ["カッパ", "伝承"],
     renderProfile: {
       scaleMultiplier: 1.05,

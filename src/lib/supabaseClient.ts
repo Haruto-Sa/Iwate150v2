@@ -1,4 +1,4 @@
-import { homeEvents, type HomeEvent } from "./homeEvents";
+import { homeEvents, mergeEvents, type HomeEvent } from "./homeEvents";
 import { normalizePage, normalizePageSize, buildPagedResult, type PagedResult } from "./paging";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { IWATE_PUBLIC_BOUNDS } from "./config";
@@ -47,6 +47,7 @@ export type SpotSearchParams = {
 };
 
 export type EventSearchParams = {
+  cityName?: string;
   keyword?: string | null;
   cityId?: number | null;
   page?: number;
@@ -125,41 +126,6 @@ function buildSpotMockSearchResult(
       (spot) => spot.name.toLowerCase().includes(lower) || spot.description.toLowerCase().includes(lower)
     );
   }
-  const total = local.length;
-  const items = local.slice(from, to + 1);
-  return buildPagedResult(items, total, page, pageSize);
-}
-
-/**
- * モックデータでイベント検索結果を作る。
- *
- * @param params - 検索条件
- * @param page - ページ番号
- * @param pageSize - ページサイズ
- * @param keyword - 正規化済みキーワード
- * @returns ページング付きイベント配列
- * @example
- * const result = buildEventMockSearchResult({}, 1, 50, "");
- */
-function buildEventMockSearchResult(
-  params: EventSearchParams,
-  page: number,
-  pageSize: number,
-  keyword: string
-): PagedResult<Event> {
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-  let local = [...mockEvents];
-  if (params.cityId) local = local.filter((event) => event.city_id === params.cityId);
-  if (keyword) {
-    const lower = keyword.toLowerCase();
-    local = local.filter(
-      (event) =>
-        event.title.toLowerCase().includes(lower) ||
-        (event.location ?? "").toLowerCase().includes(lower)
-    );
-  }
-  local = sortEventsForTimeline(local);
   const total = local.length;
   const items = local.slice(from, to + 1);
   return buildPagedResult(items, total, page, pageSize);
@@ -324,17 +290,36 @@ export async function fetchEvents(options: FetchEventsOptions = {}): Promise<Eve
     return typeof options.limit === "number" ? base.slice(0, options.limit) : base;
   }
 
-  if (!client) return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
-  const { data, error } = await client
-    .from("events")
-    .select("*")
-    .order("start_date", { ascending: true })
-    .order("id", { ascending: true });
-  if (error) {
-    console.warn("[supabase] events fetch error, fallback to mock", error);
-    return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
+  if (client) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // 通信側が中断に応答しなくても、公式日程の表示を待たせ続けない。
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("events timeout")), 10_000);
+    });
+    try {
+      const rows: Event[] = [];
+      // 公式日程と合わせて並べ替える前に、サーバーの返却上限以降も取得する。
+      for (let batch = 0; batch < 100; batch++) {
+        let query = client.from("events").select("*", { count: "exact" })
+          .order("start_date", { ascending: true })
+          .order("id", { ascending: true });
+        if (rows.length) query = query.range(rows.length, rows.length + 999);
+        const { data, error, count } = await Promise.race([query.abortSignal(controller.signal), timeout]);
+        if (error || !data) throw new Error("events unavailable");
+        rows.push(...data as Event[]);
+        if (count == null || rows.length >= count) return applyEventFilters(rows);
+        if (!data.length) break;
+      }
+      throw new Error("incomplete events");
+    } catch {
+      console.warn("[supabase] events fetch error, fallback to mock");
+    } finally {
+      clearTimeout(timer);
+      controller.abort();
+    }
   }
-  return applyEventFilters((data ?? []) as Event[]);
+  return applyEventFilters(mockEvents.map(event => ({ ...event, sample: true })));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -399,34 +384,28 @@ export async function searchSpots(params: SpotSearchParams): Promise<PagedResult
 export async function searchEvents(params: EventSearchParams): Promise<PagedResult<Event>> {
   const page = normalizePage(params.page);
   const pageSize = normalizePageSize(params.pageSize, SEARCH_DEFAULT_PAGE_SIZE, SEARCH_MAX_PAGE_SIZE);
-  const keyword = normalizeKeyword(params.keyword);
-
-  if (!client) {
-    return buildEventMockSearchResult(params, page, pageSize, keyword);
-  }
-  let query = client
-    .from("events")
-    .select("*", { count: "exact" })
-    .order("start_date", { ascending: true })
-    .order("id", { ascending: true });
-
-  if (params.cityId) query = query.eq("city_id", params.cityId);
-  if (keyword) {
-    const escaped = escapeForIlike(keyword);
-    const pattern = `%${escaped}%`;
-    query = query.or(`title.ilike.${pattern},location.ilike.${pattern}`);
-  }
-
-  const { data, error, count } = await query;
-  if (error) {
-    console.warn("[supabase] events search error, fallback to mock", error);
-    return buildEventMockSearchResult(params, page, pageSize, keyword);
-  }
-  const safeItems = sortEventsForTimeline((data ?? []) as Event[]);
-  const total = Number.isFinite(count) ? (count as number) : safeItems.length;
+  const keyword = normalizeKeyword(params.keyword).toLowerCase();
+  const [catalog, cities] = await Promise.all([
+    fetchEvents({ includePast: true }),
+    params.cityId ? fetchCities().catch(() => mockCities) : [],
+  ]);
+  // サンプルと本番の市町村IDは異なるため、美術館の所在地を市名で照合する。
+  const city = cities.find(item => params.cityName ? item.name === params.cityName : item.id === params.cityId);
+  const matches = mergeEvents(catalog).filter(event => {
+    if (params.cityId) {
+      if (!city) return false;
+      if (event.officialUrl) {
+        if (city.name !== "盛岡市") return false;
+      } else if (event.sample) {
+        if (mockCities.find(item => item.id === event.city_id)?.name !== city.name) return false;
+      } else if (cities === mockCities || event.city_id !== city.id) return false;
+    }
+    return !keyword || event.title.toLowerCase().includes(keyword) ||
+      (event.location ?? "").toLowerCase().includes(keyword);
+  });
+  const sorted = sortEventsForTimeline(matches);
   const from = (page - 1) * pageSize;
-  const to = from + pageSize;
-  return buildPagedResult(safeItems.slice(from, to), total, page, pageSize);
+  return buildPagedResult(sorted.slice(from, from + pageSize), sorted.length, page, pageSize);
 }
 
 // ─────────────────────────────────────────────────────────────

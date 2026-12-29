@@ -1,9 +1,12 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
+// 等倍版はLeaflet CSSが登録する。同じPNGをNext画像としても読み込むとSerwistのキャッシュ定義が競合する。
+import markerIcon from "leaflet/dist/images/marker-icon-2x.png";
+import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { DivIcon, Icon, Map as Leaflet } from "leaflet";
+import type { DivIcon, Icon, Map as Leaflet, Marker as LeafletMarker } from "leaflet";
 import type { MarkerProps } from "react-leaflet";
 import { MAP_TILE_ATTRIBUTION, MAP_TILE_URL } from "@/lib/config";
 import { Button } from "@/components/ui/Button";
@@ -34,8 +37,13 @@ const MapMarker = dynamic<MarkerProps>(
      * @example <MapMarker position={[39.7, 141.1]}>説明</MapMarker>
      */
     function MapMarkerInner({ children, ...props }: MarkerProps) {
+      const marker = useRef<LeafletMarker>(null);
+      useEffect(() => {
+        // 画像からスタンプの印に切り替わるとLeafletはDOM要素を作り直す。
+        if (props.alt) marker.current?.getElement()?.setAttribute("aria-label", props.alt);
+      }, [props.alt, props.icon]);
       return (
-        <Marker {...props}>
+        <Marker ref={marker} {...props}>
           <Popup>{children}</Popup>
         </Marker>
       );
@@ -116,6 +124,7 @@ const AutoFitMapView = dynamic<AutoFitMapViewProps>(
 type Props = {
   center: { lat: number; lng: number };
   zoom?: number;
+  autoFit?: boolean;
   spots: Spot[];
   showUser?: boolean;
   /** 詳細内ではページのスクロールを優先し、地図操作は全画面へ委ねる。 */
@@ -139,6 +148,7 @@ type Props = {
  *
  * @param props.center - 地図中心座標
  * @param props.zoom - ズームレベル
+ * @param props.autoFit - 全地点に合わせて中心と縮尺を変更するか
  * @param props.spots - マーカー表示するスポット配列
  * @param props.embedded - 詳細ページ用の操作しないコンパクト地図
  * @param props.showUser - ユーザー現在地マーカーの表示有無
@@ -154,6 +164,7 @@ type Props = {
 export function LeafletMap({
   center,
   zoom = 8,
+  autoFit = true,
   spots,
   showUser = true,
   embedded = false,
@@ -243,10 +254,8 @@ export function LeafletMap({
       });
       setDefaultIcon(
         new Icon({
-          iconUrl:
-            "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-          shadowUrl:
-            "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+          iconUrl: markerIcon.src,
+          shadowUrl: markerShadow.src,
           iconSize: [25, 41],
           iconAnchor: [12, 41],
         }),
@@ -308,13 +317,27 @@ export function LeafletMap({
   }, [fitUserPos, markers, showUser]);
 
   return (
-    <div className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "h-64" : "h-[60vh] shadow-xl ring-1 ring-white/10"}`}>
+    <div
+      className={`relative z-0 isolate w-full overflow-hidden rounded-2xl border border-app-line/10 ${embedded ? "" : "shadow-xl ring-1 ring-white/10"}`}
+      onFocusCapture={({ target }) => {
+        // Firefoxでは一部だけ見えている地図へTabで入ってもスクロールされない。
+        if (target.matches(".leaflet-container:focus-visible")) {
+          target.scrollIntoView({ block: "center", inline: "nearest" });
+        } else if (target.matches(".leaflet-marker-icon:focus-visible")) {
+          // WebKitの自動スクロールとLeafletによる印の移動を待って地図を中央へ戻す。
+          requestAnimationFrame(() => {
+            if (target === document.activeElement) {
+              target.closest(".leaflet-container")?.scrollIntoView({ block: "center", inline: "nearest" });
+            }
+          });
+        }
+      }}
+    >
       <MapContainer
-        key={centerKey}
+        key={`${centerKey}:${autoFit}`}
         center={[center.lat, center.lng]}
         zoom={zoom}
-        className="h-full w-full"
-        style={{ height: "100%", width: "100%" }}
+        className={embedded ? "h-64 w-full" : "h-[60vh] w-full"}
         scrollWheelZoom={!embedded}
         dragging={!embedded}
         touchZoom={!embedded}
@@ -324,7 +347,7 @@ export function LeafletMap({
         zoomControl={!embedded}
       >
         <TileLayer key={tileAttempt} url={MAP_TILE_URL} attribution={MAP_TILE_ATTRIBUTION} eventHandlers={{ tileerror: () => setTileFailed(true) }} />
-        <AutoFitMapView points={fitPoints} fitKey={fitKey} onStampView={stampMode ? updateStampView : undefined} />
+        {autoFit && <AutoFitMapView points={fitPoints} fitKey={fitKey} onStampView={stampMode ? updateStampView : undefined} />}
         {markerGroups.map(([spot, ...nearby]) => {
           const imagePath = showImages
             ? (spot.image_thumb_path ?? spot.image_path ?? null)
@@ -343,12 +366,14 @@ export function LeafletMap({
               ? nearby.length ? stampIcons.group(nearby.length + 1)
                 : stampStatus === "取得済み" ? stampIcons.earned : stampIcons.target
               : defaultIcon;
+          const title = `${spot.name}${stampStatus ? `（${stampStatus}）` : ""}`;
           return (
             <MapMarker
               // Leafletのtitleは生成時設定なので、取得状態が変わった印を作り直す。
               key={`${spot.id}:${stampStatus ?? "spot"}`}
               position={[spot.lat, spot.lng]}
-              title={`${spot.name}${stampStatus ? `（${stampStatus}）` : ""}`}
+              title={title}
+              alt={nearby.length ? `${title}ほか、計${nearby.length + 1}件のスポット` : title}
               zIndexOffset={stampStatus === "取得済み" ? 1000 : 0}
               {...(icon ? { icon } : {})}
             >
@@ -407,13 +432,13 @@ export function LeafletMap({
           );
         })}
         {userPos && userIcon && (
-          <MapMarker position={[userPos.lat, userPos.lng]} icon={userIcon}>
+          <MapMarker position={[userPos.lat, userPos.lng]} icon={userIcon} alt="現在地">
             <div className="text-sm font-semibold text-emerald-700">現在地</div>
           </MapMarker>
         )}
       </MapContainer>
       {tileFailed && (
-        <div className="absolute inset-x-3 top-3 z-[1000] rounded-lg bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">
+        <div className="bg-app-surface px-3 py-2 text-sm text-app-ink-strong shadow-sm">
           <p role="status">地図を読み込めません。ルート検索をご利用ください。</p>
           <Button size="sm" variant="outline" onClick={() => { setTileFailed(false); setTileAttempt(value => value + 1); }}>地図を再読み込み</Button>
         </div>

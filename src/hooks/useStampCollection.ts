@@ -13,7 +13,7 @@ import {
   locateForStamp,
   STAMP_RADIUS_METERS,
 } from "@/lib/stampProgress";
-import type { City, Spot, Stamp } from "@/lib/types";
+import type { City, SavedSpot, Spot } from "@/lib/types";
 
 type Location = Awaited<ReturnType<typeof locateForStamp>>;
 
@@ -28,7 +28,7 @@ export function useStampCollection() {
   const [spots, setSpots] = useState<Spot[]>([]);
   const [cities, setCities] = useState<City[]>([]);
   const [isSample, setIsSample] = useState(true);
-  const [stamps, setStamps] = useState<Stamp[]>([]);
+  const [stamps, setStamps] = useState<SavedSpot[]>([]);
   const [publicLoading, setPublicLoading] = useState(true);
   const [publicError, setPublicError] = useState<string | null>(null);
   const [privateError, setPrivateError] = useState<string | null>(null);

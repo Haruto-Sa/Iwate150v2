@@ -83,8 +83,8 @@ test("本人の訪問スポットが地図と市町村進捗に反映され、�
   await page.setViewportSize({ width: 390, height: 844 });
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({
-    latitude: 39.7021,
-    longitude: 141.1527,
+    latitude: 39.699859,
+    longitude: 141.150687,
     accuracy: 10,
   });
   await page.route("**/api/auth/session", (route) =>
@@ -207,8 +207,8 @@ test("ログイン後もサンプル対象は本人の進捗と混ぜず収集�
 }) => {
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({
-    latitude: 39.7021,
-    longitude: 141.1527,
+    latitude: 39.699859,
+    longitude: 141.150687,
     accuracy: 10,
   });
   await page.route("**/api/auth/session", (route) =>

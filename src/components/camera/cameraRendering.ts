@@ -9,7 +9,7 @@ type SceneRefs = {
 };
 
 /**
- * 撮影用の透明シーンを一度だけ作り、従来の順序で参照へ設定する。
+ * 撮影用の透明シーンを一度だけ作り、初期化に成功した場合だけ参照へ設定する。
  * @param refs - 描画先とシーン・カメラ・描画器の参照
  * @returns なし
  * @example initializeCameraScene(refs);
@@ -22,27 +22,32 @@ export function initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, r
   const height = overlayCanvasRef.current.clientHeight || 480;
 
   const scene = new THREE.Scene();
-  sceneRef.current = scene;
 
   const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
   camera.position.set(0, 0, 5);
-  cameraRef.current = camera;
 
   const renderer = new THREE.WebGLRenderer({
     canvas: overlayCanvasRef.current,
     alpha: true,
     antialias: true,
   });
-  renderer.setSize(width, height);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setClearColor(0x000000, 0);
-  rendererRef.current = renderer;
+  try {
+    renderer.setSize(width, height, false);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setClearColor(0x000000, 0);
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
 
   const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
   scene.add(ambientLight);
   const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6);
   directionalLight.position.set(2, 2, 2);
   scene.add(directionalLight);
+  sceneRef.current = scene;
+  cameraRef.current = camera;
+  rendererRef.current = renderer;
 }
 
 /**
@@ -126,9 +131,11 @@ export function drawCameraFrame({ video, canvas, resize, maxEdge, mirrored, hasS
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   }
 
-  if (hasSelectedModels && overlayCanvas && renderer && scene && camera) {
+  if (hasSelectedModels) {
+    if (!overlayCanvas || !renderer || !scene || !camera) throw new Error("3D overlay unavailable");
     // 最新フレームを描画してから重ねる
     renderer.render(scene, camera);
+    if (renderer.getContext().isContextLost()) throw new Error("3D context lost");
     ctx.drawImage(overlayCanvas, 0, 0, canvas.width, canvas.height);
   }
 }

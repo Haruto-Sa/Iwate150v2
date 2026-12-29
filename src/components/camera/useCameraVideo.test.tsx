@@ -16,11 +16,12 @@ vi.mock("@/lib/cameraRecording", () => ({
  */
 function deferredRecording() {
   let resolve!: (blob: Blob) => void;
+  let reject!: (error: Error) => void;
   const recording: CameraRecording = {
-    result: new Promise<Blob>(done => { resolve = done; }),
+    result: new Promise<Blob>((done, fail) => { resolve = done; reject = fail; }),
     stop: vi.fn(), cancel: vi.fn(),
   };
-  return { recording, resolve };
+  return { recording, resolve, reject };
 }
 
 beforeEach(() => {
@@ -51,6 +52,32 @@ it("停止後の動画を確定し、撮影へ戻るとURLを一度だけ解放�
   expect(result.current.recordedClip).toBeNull();
   unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:recording");
+});
+
+it.each(["録画中", "停止待ち"])("%sの失敗後に不完全な動画を公開せず、次の録画を保存できる", async phase => {
+  const interrupted = deferredRecording();
+  const next = deferredRecording();
+  vi.mocked(startCameraRecording).mockReturnValueOnce(interrupted.recording).mockReturnValueOnce(next.recording);
+  const complete = vi.fn();
+  const mounted = { current: false };
+  const onError = vi.fn();
+  const { result } = renderHook(() => useCameraVideo(mounted, onError));
+  act(() => result.current.beginRecording(vi.fn(), complete));
+  if (phase === "停止待ち") act(() => { result.current.stopRecording(); });
+  await act(async () => interrupted.reject(new Error("Interrupted")));
+  expect(result.current.recordingPhase).toBe("idle");
+  expect(result.current.recordedClip).toBeNull();
+  expect(onError).toHaveBeenLastCalledWith(expect.stringContaining("もう一度録画"));
+  expect(complete).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+
+  act(() => result.current.beginRecording(vi.fn(), complete));
+  expect(onError).toHaveBeenLastCalledWith(null);
+  act(() => { result.current.stopRecording(); });
+  await act(async () => next.resolve(new Blob(["next"], { type: "video/webm" })));
+  expect(result.current.recordedClip?.file).toMatchObject({ name: "iwate-trip.webm", size: 4 });
+  expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledOnce();
 });
 
 it("向き変更で取り消した録画の遅延結果を、新しい録画へ持ち越さない", async () => {

@@ -21,6 +21,13 @@ jobs:
       image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v7
+        # 2分のイメージ選定ジョブは Playwright のバージョンだけを読む。
+        with:
+          sparse-checkout: /package.json
+          sparse-checkout-cone-mode: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
       - name: Resolve the matching Playwright image
         id: image
         run: |
@@ -52,6 +59,9 @@ jobs:
       options: --ipc=host
     steps:
       - uses: actions/checkout@v7
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1024"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version

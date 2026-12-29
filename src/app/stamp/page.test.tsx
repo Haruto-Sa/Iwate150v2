@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import StampPage from "./page";
@@ -280,5 +280,149 @@ describe("公開スタンプマップと本人収集", () => {
     expect(screen.queryByText(/現在地の推定誤差/)).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(api.createStamp).not.toHaveBeenCalled();
+  });
+});
+
+describe("市町村スタンプの再読み込み", () => {
+  const record = {
+    id: 3, municipality_code: "03201", collected_on: "2026-12-27",
+    approximate_lat: null, approximate_lng: null,
+  };
+
+  it.each(["押印", "削除", "初回通信失敗"])("初回の遅い応答で再取得後の記録を上書きしない（%s）", async mode => {
+    session.mockReturnValue({ user: { id: "A" }, status: "authenticated" });
+    const user = userEvent.setup();
+    const initial = Promise.withResolvers<typeof record[]>();
+    const deleting = mode === "削除";
+    api.fetchMunicipalStamps.mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce(deleting ? [record] : []);
+    api.collectMunicipalStamp.mockResolvedValue(record);
+    api.deleteMunicipalStamp.mockResolvedValue(undefined);
+    render(<StampPage />);
+    const reload = screen.getByRole("button", { name: "市町村の記録を再読み込み" });
+    expect(reload).toBeEnabled();
+    await user.click(reload);
+    expect(api.fetchMunicipalStamps.mock.calls).toEqual([["A"], ["A"]]);
+    const remove = "盛岡市のスタンプを削除";
+    if (deleting) {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+      try {
+        await user.click(await screen.findByRole("button", { name: remove }));
+        expect(api.deleteMunicipalStamp).toHaveBeenCalledWith("A", "03201");
+      } finally {
+        confirm.mockRestore();
+      }
+    } else {
+      await user.click(await screen.findByRole("button", { name: "現在地の市町村スタンプを押す" }));
+      expect(api.collectMunicipalStamp).toHaveBeenCalledOnce();
+    }
+    const progress = deleting ? "0 / 33市町村" : "1 / 33市町村";
+    expect(await screen.findByText(progress)).toBeVisible();
+    await act(async () => {
+      if (mode === "初回通信失敗") initial.reject(new Error("unavailable"));
+      else initial.resolve(deleting ? [record] : []);
+    });
+    expect(screen.queryByText("市町村の記録を確認できません。")).not.toBeInTheDocument();
+    expect(screen.getByText(progress)).toBeVisible();
+    expect(screen.queryAllByRole("button", { name: remove })).toHaveLength(deleting ? 0 : 1);
+  });
+});
+
+it.each([1, 3])("市町村の測位拒否・タイムアウト（code=%i）では保存せず再試行できる", async code => {
+  session.mockReturnValue({ user: { id: "A" }, status: "authenticated" });
+  geo.mockImplementationOnce((_: PositionCallback, reject: PositionErrorCallback) => {
+    reject({ code } as GeolocationPositionError);
+  });
+  api.collectMunicipalStamp.mockResolvedValueOnce({
+    id: 1, municipality_code: "03201", collected_on: "2026-12-27",
+    approximate_lat: null, approximate_lng: null,
+  });
+  render(<StampPage />);
+  expect(await screen.findByText("0 / 33市町村")).toBeVisible();
+  const consent = screen.getByRole("checkbox", { name: /今回の取得地点付近も残す/ });
+  await userEvent.click(consent);
+  expect(consent).toBeChecked();
+  const collect = screen.getByRole("button", { name: "現在地の市町村スタンプを押す" });
+  await userEvent.click(collect);
+  expect(await screen.findByRole("alert")).toHaveTextContent("取得できませんでした");
+  expect(consent).not.toBeChecked();
+  expect(api.collectMunicipalStamp).not.toHaveBeenCalled();
+  expect(screen.getByText("0 / 33市町村")).toBeVisible();
+  await userEvent.click(collect);
+  expect(await screen.findByText("1 / 33市町村")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(api.collectMunicipalStamp).toHaveBeenCalledExactlyOnceWith("A", expect.any(Object), false);
+});
+
+describe("市町村スタンプの測位結果の検証", () => {
+  beforeEach(() => {
+    session.mockReturnValue({ user: { id: "A" }, status: "authenticated" });
+    api.collectMunicipalStamp.mockResolvedValue({
+      id: 1, municipality_code: "03201", collected_on: "2026-12-28",
+      approximate_lat: null, approximate_lng: null,
+    });
+  });
+
+  it("測位が無応答なら15秒で再試行でき、前回の遅延成功による二重押印を防ぐ", async () => {
+    const callbacks: PositionCallback[] = [];
+    geo.mockImplementation((success: PositionCallback) => { callbacks.push(success); });
+    render(<StampPage />);
+    expect(await screen.findByText("0 / 33市町村")).toBeVisible();
+    const collect = screen.getByRole("button", { name: "現在地の市町村スタンプを押す" });
+    const consent = screen.getByRole("checkbox", { name: /今回の取得地点付近も残す/ });
+    fireEvent.click(consent);
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(collect);
+      await act(async () => { await vi.advanceTimersByTimeAsync(14_999); });
+      expect(collect).toBeDisabled();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(screen.getByRole("alert")).toHaveTextContent("時間内に現在地を取得できませんでした。もう一度お試しください。");
+      expect(collect).toBeEnabled();
+      expect(consent).not.toBeChecked();
+      fireEvent.click(collect);
+      expect(callbacks).toHaveLength(2);
+      await act(async () => { callbacks[0](position(39.8)); });
+      expect(api.collectMunicipalStamp).not.toHaveBeenCalled();
+      expect(collect).toBeDisabled();
+      expect(screen.getByText("0 / 33市町村")).toBeVisible();
+      const fresh = position();
+      await act(async () => { callbacks[1](fresh); });
+      expect(api.collectMunicipalStamp).toHaveBeenCalledExactlyOnceWith("A", fresh, false);
+      expect(screen.getByText("1 / 33市町村")).toBeVisible();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each([
+    { reason: "60秒超過", offset: -60_001 },
+    { reason: "5秒超の未来", offset: 5_001 },
+    { reason: "時刻がNaN", offset: NaN },
+    { reason: "緯度がNaN", latitude: NaN },
+    { reason: "経度が無限大", longitude: Infinity },
+    { reason: "緯度が範囲外", latitude: 91 },
+    { reason: "経度が範囲外", longitude: -181 },
+    { reason: "精度がゼロ", accuracy: 0 },
+    { reason: "精度が負", accuracy: -1 },
+    { reason: "精度がNaN", accuracy: NaN },
+    { reason: "精度が100m超", accuracy: 101 },
+  ])("$reason の測位結果を送信せず操作を戻す", async ({ offset = 0, latitude = 39.7, longitude = 141.1, accuracy = 10 }) => {
+    geo.mockImplementationOnce((success: PositionCallback) => {
+      const sample = position();
+      success({ ...sample, coords: { ...sample.coords, latitude, longitude, accuracy }, timestamp: sample.timestamp + offset });
+    });
+    render(<StampPage />);
+    expect(await screen.findByText("0 / 33市町村")).toBeVisible();
+    const collect = screen.getByRole("button", { name: "現在地の市町村スタンプを押す" });
+    // 境界の1ミリ秒が検証中に経過しないよう、測位開始時だけ時計を固定する。
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try { await act(async () => { fireEvent.click(collect); }); }
+    finally { vi.useRealTimers(); }
+    expect(geo).toHaveBeenCalledOnce();
+    expect(api.collectMunicipalStamp).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByText("0 / 33市町村")).toBeVisible();
+    expect(collect).toBeEnabled();
   });
 });

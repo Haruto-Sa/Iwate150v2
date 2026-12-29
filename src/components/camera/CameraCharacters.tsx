@@ -8,6 +8,7 @@ type Props = {
   selectedModels: string[];
   canCapture: boolean;
   selectedModelErrors: string[];
+  sceneError: "init" | "lost" | null;
   faceError: boolean;
   selectedModelsLoading: boolean;
   faceHasResult: boolean;
@@ -35,32 +36,36 @@ function getCharacterNameById(id: string): string {
  * @returns 準備状況とキャラクター選択欄
  * @example <CameraCharacters {...characterProps} />
  */
-export function CameraCharacters({ ready, videoBusy, selectedModels, canCapture, selectedModelErrors, faceError, selectedModelsLoading, faceHasResult, hasDetection, onRetry, onClear, onToggle }: Props) {
+export function CameraCharacters({ ready, videoBusy, selectedModels, canCapture, selectedModelErrors, sceneError, faceError, selectedModelsLoading, faceHasResult, hasDetection, onRetry, onClear, onToggle }: Props) {
   return (
     <>
-      {ready && !videoBusy && selectedModels.length > 0 && !canCapture && (
+      {ready && !videoBusy && (sceneError || (selectedModels.length > 0 && !canCapture)) && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-app-line/10 bg-app-surface p-3">
-          <p role={selectedModelErrors.length > 0 || faceError ? "alert" : "status"} className="mr-auto text-sm text-app-accent-ink">
-            {selectedModelErrors.length > 0
+          <p role={sceneError || selectedModelErrors.length > 0 || faceError ? "alert" : "status"} className="mr-auto text-sm text-app-accent-ink">
+            {sceneError === "init" ? "3D表示を開始できませんでした"
+              : sceneError === "lost" ? "3D表示が中断されました"
+              : selectedModelErrors.length > 0
               ? `${selectedModelErrors.map(getCharacterNameById).join("・")}を読み込めませんでした`
               : faceError ? "顔検出を開始できませんでした"
               : selectedModelsLoading || !faceHasResult
                 ? "キャラクターを準備中…"
                 : !hasDetection ? "顔をカメラに向ける" : "少し離れる"}
           </p>
-          {(selectedModelErrors.length > 0 || faceError) && (
+          {(sceneError === "init" || (!sceneError && (selectedModelErrors.length > 0 || faceError))) && (
             <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry}>読み込み直す</Button>
           )}
-          <Button variant="outline" size="sm" className="min-h-11" onClick={onClear}>
-            キャラクターを外す
-          </Button>
+          {selectedModels.length > 0 && (
+            <Button variant="outline" size="sm" className="min-h-11" onClick={onClear}>
+              キャラクターを外す
+            </Button>
+          )}
         </div>
       )}
 
       <div className="glass flex items-center gap-2 overflow-x-auto rounded-2xl border border-app-line/10 p-3 ring-1 ring-app-line/10 sm:flex-wrap">
         {characters.map((c) => {
           const active = selectedModels.includes(c.id);
-          const isDisabled = !active && selectedModels.length >= 5;
+          const isDisabled = !active && (!!sceneError || selectedModels.length >= 5);
           return (
             <Button
               key={c.id}

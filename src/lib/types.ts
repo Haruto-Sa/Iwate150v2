@@ -50,6 +50,9 @@ export type Favorite = {
   created_at: string;
 };
 
+/** お気に入りとスポットスタンプの本人APIが画面へ返す項目。 */
+export type SavedSpot = Pick<Favorite | Stamp, "spot_id">;
+
 export type User = {
   id: number;
   auth_id: string | null;
@@ -122,7 +125,7 @@ export type AdminDashboardStats = {
   latestEvents: AdminDashboardEventSummary[];
 };
 
-export type AdminUserSummary = Pick<User, "id" | "auth_id" | "email" | "display_name" | "role">;
+export type AdminUserSummary = Pick<User, "id" | "role">;
 
 export type AdminSpotCreateInput = Omit<Spot, "id">;
 

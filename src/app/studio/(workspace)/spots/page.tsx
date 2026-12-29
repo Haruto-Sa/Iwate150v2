@@ -3,6 +3,7 @@ import { StudioSpotsManager } from "@/components/studio/StudioSpotsManager";
 import { fetchAdminSpotById, fetchAdminSpotsPage } from "@/lib/adminServer";
 import { buildPageMetadata } from "@/lib/seo";
 import { parseStudioEditParam, parseStudioPageParam, readSearchParamValue } from "@/lib/studioPageSearch";
+import { requireWorkspaceAccess } from "@/lib/studioWorkspaceAccess";
 import { fetchCities, fetchGenres } from "@/lib/supabaseClient";
 
 type PageProps = {
@@ -29,6 +30,7 @@ export default async function StudioSpotsPage({ searchParams }: PageProps) {
   const page = parseStudioPageParam(readSearchParamValue(resolved.page));
   const editId = parseStudioEditParam(readSearchParamValue(resolved.edit));
 
+  await requireWorkspaceAccess();
   const [spotsPage, cities, genres, editingSpot] = await Promise.all([
     fetchAdminSpotsPage(page, 20),
     fetchCities(),

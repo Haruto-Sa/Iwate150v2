@@ -63,12 +63,14 @@ export function CameraCapture() {
   const [renderedModels, setRenderedModels] = useState<string[]>([]);
   const renderedModelsRef = useRef<string[]>([]);
   const [faceHasResult, setFaceHasResult] = useState(false);
+  const [sceneError, setSceneError] = useState<"init" | "lost" | null>(null);
   const [faceError, setFaceError] = useState(false);
   const faceHasResultRef = useRef(false);
   const [status, setStatus] = useState<"idle" | "starting" | "ready" | "denied" | "captured">("idle");
   // status を ref でも保持する。reactCompiler 有効下では useCallback のクロージャが
   // 古い status を掴んだままになり得るため、ガード判定は常に最新値を見る ref で行う。
   const statusRef = useRef(status);
+  const resumeCameraRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [modelStatusMap, setModelStatusMap] = useState<Record<string, ModelLoadStatus>>({});
   const [activeFacingMode, setActiveFacingMode] = useState<CameraFacingMode>("user");
@@ -112,12 +114,18 @@ export function CameraCapture() {
 
   const [captureDelay, setCaptureDelay] = useState<CaptureDelay>(0);
   const canCapture = status === "ready" && (selectedModels.length === 0 ||
-    (selectedModelsReady && detection !== null && selectedModels.every((id) => renderedModels.includes(id))));
+    (!sceneError && selectedModelsReady && detection !== null && selectedModels.every((id) => renderedModels.includes(id))));
   const { remaining, busy, start: startCapture, cancel: cancelCapture } = useCaptureTimer(canCapture, handleCapture);
 
   // Initialize Three.js scene
   const initThreeScene = useCallback(() => {
-    initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, rendererRef });
+    try {
+      initializeCameraScene({ overlayCanvasRef, sceneRef, cameraRef, rendererRef });
+      setSceneError(rendererRef.current?.getContext().isContextLost() ? "lost" : null);
+    } catch {
+      // 映像取得の成否と3D描画の可否は別に扱う。
+      setSceneError("init");
+    }
   }, []);
 
   /**
@@ -218,6 +226,25 @@ export function CameraCapture() {
   }, [cancelRecording]);
 
   /**
+   * 中断前の起動・推論結果を無効にし、すぐに再試行できるようにする。
+   * @returns なし
+   * @example interruptCamera();
+   */
+  const interruptCamera = useCallback(() => {
+    startAttemptRef.current++;
+    startInProgressRef.current = false;
+    cancelCapture();
+    stopStream();
+    const tracker = faceMeshRef.current;
+    if (tracker) {
+      faceMeshRef.current = null;
+      forgetFailedFaceMeshInstance(tracker);
+      void tracker.close();
+    }
+    setStatus("denied");
+  }, [cancelCapture, stopStream]);
+
+  /**
    * 指定した facingMode でカメラ起動を行う。
    *
    * @param targetFacingMode - 起動したい facingMode。省略時は最後に要求した向き
@@ -248,7 +275,8 @@ export function CameraCapture() {
       return;
     }
 
-    setErrorMessage(null);
+    if (!resumeCameraRef.current) setErrorMessage(null);
+    resumeCameraRef.current = false;
     setStatus("starting");
     try {
       stopStream();
@@ -258,8 +286,9 @@ export function CameraCapture() {
       const activeCamera = createCameraStream(videoRef.current, {
         facingMode: targetFacingMode,
         onError: () => {
+          if (unmountedRef.current || attempt !== startAttemptRef.current) return;
+          interruptCamera();
           setErrorMessage("カメラの処理を続けられませんでした。もう一度お試しください。");
-          setStatus("denied");
         },
         onFrame: async () => {
           try {
@@ -272,20 +301,24 @@ export function CameraCapture() {
             if (unmountedRef.current || attempt !== startAttemptRef.current) return;
             if (isFaceMeshModuleArgumentsError(err) && !recoveringFaceMeshRef.current) {
               recoveringFaceMeshRef.current = true;
+              faceMeshRef.current = null;
               try {
                 const recovered = await recreateFaceMeshInstance();
                 if (unmountedRef.current || attempt !== startAttemptRef.current) return;
                 recovered.onResults((results) => faceResultHandlerRef.current(results));
                 faceMeshRef.current = recovered;
+                return;
               } catch (recoverError) {
+                if (unmountedRef.current || attempt !== startAttemptRef.current) return;
                 console.warn("faceMesh recovery error", recoverError);
               } finally {
                 recoveringFaceMeshRef.current = false;
               }
-              return;
             }
-            forgetFailedFaceMeshInstance(faceMeshRef.current);
-            void faceMeshRef.current?.close();
+            if (faceMeshRef.current) {
+              forgetFailedFaceMeshInstance(faceMeshRef.current);
+              void faceMeshRef.current.close();
+            }
             faceMeshRef.current = null;
             detectionRef.current = null;
             setDetection(null);
@@ -342,14 +375,19 @@ export function CameraCapture() {
           faceMeshRef.current = faceMesh;
           markCameraTiming("face:ready");
         } catch (error) {
+          if (unmountedRef.current || attempt !== startAttemptRef.current) return;
           if (!isFaceMeshModuleArgumentsError(error)) {
+            setFaceError(true);
+            return;
+          }
+          try {
+            const recovered = await recreateFaceMeshInstance();
+            if (unmountedRef.current || attempt !== startAttemptRef.current) return;
+            faceMeshRef.current = recovered;
+          } catch {
             if (!unmountedRef.current && attempt === startAttemptRef.current) setFaceError(true);
             return;
           }
-          const recovered = await recreateFaceMeshInstance();
-          if (unmountedRef.current || attempt !== startAttemptRef.current) return;
-          recovered.onResults((results) => faceResultHandlerRef.current(results));
-          faceMeshRef.current = recovered;
         }
       }
       faceMeshRef.current?.onResults((results) => faceResultHandlerRef.current(results));
@@ -384,7 +422,7 @@ export function CameraCapture() {
         startInProgressRef.current = false;
       }
     }
-  }, [initThreeScene, stopStream]);
+  }, [initThreeScene, interruptCamera, stopStream]);
 
   /**
    * 内カメと外カメを切り替える。
@@ -416,26 +454,65 @@ export function CameraCapture() {
      * @example track.addEventListener("ended", onUnavailable);
      */
     function onUnavailable() {
-      cancelCapture();
-      stopStream();
+      if (videoRef.current?.srcObject !== stream) return;
+      interruptCamera();
       setErrorMessage("カメラが停止しました。もう一度お試しください。");
-      setStatus("denied");
     }
     tracks.forEach((track) => {
       track.addEventListener("ended", onUnavailable);
       track.addEventListener("mute", onUnavailable);
     });
+    // 再生開始からリスナー登録までに中断し、復帰していない場合も扱う。
+    if (tracks.some(track => track.readyState === "ended" || track.muted)) onUnavailable();
     return () => tracks.forEach((track) => {
       track.removeEventListener("ended", onUnavailable);
       track.removeEventListener("mute", onUnavailable);
     });
-  }, [status, stopStream, cancelCapture]);
+  }, [status, interruptCamera]);
+
+  useEffect(() => {
+    let suspended = false;
+    /** バックグラウンドで映像を取得し続けない。@returns なし @example suspend(); */
+    function suspend() {
+      if (!cameraStreamRef.current) return;
+      suspended = true;
+      interruptCamera();
+    }
+    /** 撮影中だった画面だけ再開する。@returns なし @example resume(); */
+    function resume() {
+      if (!suspended || document.hidden) return;
+      suspended = false;
+      resumeCameraRef.current = true;
+      setStatus("idle");
+    }
+    /** @returns なし @example onVisibility(); */
+    function onVisibility() {
+      if (document.hidden) suspend();
+      else resume();
+    }
+    window.addEventListener("pagehide", suspend);
+    window.addEventListener("pageshow", resume);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", resume);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [interruptCamera]);
 
   // Auto start camera on mount
   useEffect(() => {
-    // カメラ・WebGLの外部リソース開始と開始中表示を同じライフサイクルで同期する。
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (status === "idle") startCamera();
+    if (status !== "idle") return;
+    /** 可視化されるまでカメラ権限を要求しない。@returns なし @example startWhenVisible(); */
+    function startWhenVisible() {
+      if (!document.hidden) void startCamera();
+    }
+    if (!document.hidden) {
+      startWhenVisible();
+      return;
+    }
+    document.addEventListener("visibilitychange", startWhenVisible);
+    return () => document.removeEventListener("visibilitychange", startWhenVisible);
   }, [status, startCamera]);
 
   // 選択モデルを優先して読み込む（初回表示の遅延/失敗を軽減）
@@ -447,7 +524,7 @@ export function CameraCapture() {
         setModelStatusMap((prev) => ({ ...prev, [id]: "idle" }));
       }
     }
-    if (status !== "ready") return;
+    if (status !== "ready" || sceneError) return;
 
     selectedModels.forEach((id) => {
       const currentStatus = modelStatusMap[id];
@@ -470,7 +547,7 @@ export function CameraCapture() {
       if (currentStatus === "error") return;
       loadModel(id, source.modelUrl, source.mtlUrl);
     });
-  }, [loadModel, modelStatusMap, selectedModels, status]);
+  }, [loadModel, modelStatusMap, sceneError, selectedModels, status]);
 
 
   // selectedModelsをrefで保持（render loop内で参照するため）
@@ -490,11 +567,47 @@ export function CameraCapture() {
     }
   }, [selectedModels]);
 
+  useEffect(() => {
+    const overlay = overlayCanvasRef.current;
+    if (!overlay) return;
+    /** 合成できない状態での撮影を止める。@returns なし @example lost(); */
+    function lost() {
+      setSceneError("lost");
+      renderedModelsRef.current = [];
+      setRenderedModels([]);
+      if (selectedModelsRef.current.length) {
+        cancelCapture();
+        cancelRecording();
+      }
+    }
+    /** Three.jsの復元後に描画を再開する。@returns なし @example restored(); */
+    function restored() {
+      if (rendererRef.current) setSceneError(null);
+    }
+    overlay.addEventListener("webglcontextlost", lost);
+    overlay.addEventListener("webglcontextrestored", restored);
+    return () => {
+      overlay.removeEventListener("webglcontextlost", lost);
+      overlay.removeEventListener("webglcontextrestored", restored);
+    };
+  }, [cancelCapture, cancelRecording]);
+
   // Three.js render loop（可視性はここで一元管理）
   useEffect(() => {
-    if (status !== "ready" || !rendererRef.current || !sceneRef.current || !cameraRef.current)
+    if (status !== "ready" || sceneError || !rendererRef.current || !sceneRef.current || !cameraRef.current)
       return;
 
+    const overlay = overlayCanvasRef.current!;
+    const renderer = rendererRef.current;
+    const camera = cameraRef.current;
+    const observer = new ResizeObserver(() => {
+      const { clientWidth: width, clientHeight: height } = overlay;
+      if (!width || !height) return;
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+    });
+    observer.observe(overlay);
     let animFrame: number;
     const animate = () => {
       animFrame = requestAnimationFrame(animate);
@@ -557,9 +670,10 @@ export function CameraCapture() {
     animate();
 
     return () => {
+      observer.disconnect();
       cancelAnimationFrame(animFrame);
     };
-  }, [status]);
+  }, [sceneError, status]);
 
   // Cleanup
   useEffect(() => {
@@ -635,11 +749,23 @@ export function CameraCapture() {
 
     try {
       const dataUrl = canvas.toDataURL("image/png");
-      // 前の写真の顔位置を次の撮影へ持ち越さない。
-      sessionStorage.removeItem(CAPTURED_DETECTION_KEY);
-      sessionStorage.setItem(CAPTURED_MODELS_KEY, JSON.stringify(selectedModels));
-      if (detection) sessionStorage.setItem(CAPTURED_DETECTION_KEY, JSON.stringify(detection));
-      sessionStorage.setItem(CAPTURED_PHOTO_KEY, dataUrl);
+      // Canvasが出力不能な場合、例外を投げずに "data:," が返ることがある。
+      if (!/^data:image\/png;base64,./.test(dataUrl)) throw new Error("PNG encoding failed");
+      // PNGは最後に置換する。容量不足なら既存の写真に対応する情報に戻す。
+      const previousModels = sessionStorage.getItem(CAPTURED_MODELS_KEY);
+      const previousDetection = sessionStorage.getItem(CAPTURED_DETECTION_KEY);
+      try {
+        sessionStorage.removeItem(CAPTURED_DETECTION_KEY);
+        sessionStorage.setItem(CAPTURED_MODELS_KEY, JSON.stringify(selectedModels));
+        if (detection) sessionStorage.setItem(CAPTURED_DETECTION_KEY, JSON.stringify(detection));
+        sessionStorage.setItem(CAPTURED_PHOTO_KEY, dataUrl);
+      } catch (error) {
+        sessionStorage.removeItem(CAPTURED_MODELS_KEY);
+        sessionStorage.removeItem(CAPTURED_DETECTION_KEY);
+        if (previousModels !== null) sessionStorage.setItem(CAPTURED_MODELS_KEY, previousModels);
+        if (previousDetection !== null) sessionStorage.setItem(CAPTURED_DETECTION_KEY, previousDetection);
+        throw error;
+      }
     } catch {
       setErrorMessage("撮影した写真を一時保存できませんでした。ブラウザの空き容量や保存設定を確認して、もう一度撮影してください。");
       return false;
@@ -668,6 +794,7 @@ export function CameraCapture() {
               setStatus("idle");
             }}>撮影に戻る</Button>
           </div>
+          <p className="text-sm text-app-ink-strong">撮影に戻ると、未保存の動画は消えます。</p>
         </div>
       )}
       <div className={recordedClip ? "hidden" : "space-y-4"}>
@@ -704,12 +831,14 @@ export function CameraCapture() {
         selectedModels={selectedModels}
         canCapture={canCapture}
         selectedModelErrors={selectedModelErrors}
+        sceneError={sceneError}
         faceError={faceError}
         selectedModelsLoading={selectedModelsLoading}
         faceHasResult={faceHasResult}
         hasDetection={!!detection}
         onRetry={() => {
           cancelCapture();
+          if (sceneError === "init") initThreeScene();
           if (faceError) {
             setFaceError(false);
             const attempt = startAttemptRef.current;

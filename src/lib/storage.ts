@@ -117,14 +117,11 @@ export function getBundledImageUrl(path: string | null | undefined): string | nu
   if (!path) return null;
   let key = path.replace(/^\//, "");
   if (/^https?:\/\//.test(path)) {
-    if (!SUPABASE_URL) return null;
-    try {
-      const url = new URL(path);
-      if (url.origin !== new URL(SUPABASE_URL).origin) return null;
-      const prefix = ["public", "sign"].map((mode) => `/storage/v1/object/${mode}/${BUCKET_NAME}/`).find((value) => url.pathname.startsWith(value));
-      if (!prefix) return null;
-      key = url.pathname.slice(prefix.length);
-    } catch { return null; }
+    if (!isStorageUrl(path)) return null;
+    const { pathname } = new URL(path);
+    const prefix = ["public", "sign"].map((mode) => `/storage/v1/object/${mode}/${BUCKET_NAME}/`).find((value) => pathname.startsWith(value));
+    if (!prefix) return null;
+    key = pathname.slice(prefix.length);
   }
   return bundledImagePaths.get(encodeStoragePath(key)) ?? null;
 }
@@ -179,9 +176,11 @@ export function toStorageObjectPath(path: string | null | undefined): string | n
 
   if (path.startsWith("http://") || path.startsWith("https://")) {
     const marker = `/storage/v1/object/public/${BUCKET_NAME}/`;
-    const markerIndex = path.indexOf(marker);
-    if (markerIndex === -1) return null;
-    return encodeStoragePath(path.slice(markerIndex + marker.length));
+    try {
+      const { pathname } = new URL(path);
+      if (!pathname.startsWith(marker)) return null;
+      return encodeStoragePath(pathname.slice(marker.length));
+    } catch { return null; }
   }
 
   const normalized = normalizeStoragePath(path);
@@ -212,9 +211,49 @@ export function toStoragePath(localPath: string): string {
 }
 
 /**
- * Check if URL is from Supabase Storage
+ * 設定済みのStorageと同じオリジンかを判定する。
+ * @param url - 判定するURL
+ * @returns 資格情報を含まない同一オリジンのURLならtrue
+ * @example isStorageUrl("https://storage.example/storage/v1/object/public/bucket/images/a.jpg");
  */
 export function isStorageUrl(url: string | null | undefined): boolean {
   if (!url || !SUPABASE_URL) return false;
-  return url.startsWith(SUPABASE_URL);
+  try {
+    const parsed = new URL(url);
+    return !parsed.username && !parsed.password && parsed.origin === new URL(SUPABASE_URL).origin;
+  } catch { return false; }
+}
+
+/**
+ * 署名対象を自プロジェクトの画像とモデルに限定する。
+ * @param path - カタログの相対パスまたは公開URL
+ * @returns 署名を許可するオブジェクトキー。対象外はnull
+ * @example getSignableObjectPath("images/spots/a.jpg");
+ */
+export function getSignableObjectPath(path: string): string | null {
+  if (!normalizeStoragePath(path) && !isStorageUrl(path)) return null;
+  const key = toStorageObjectPath(path);
+  if (!key || key.split("/").some(part => part === "." || part === "..")) return null;
+  return normalizeStoragePath(key);
+}
+
+/**
+ * 個別の署名に失敗しても、他の画像の解決は続ける。
+ * @param request - Storageの署名要求
+ * @returns 署名URL。失敗または20秒経過時はnull
+ * @example await resolveStorageSignature(() => bucket.createSignedUrl(key, ttl));
+ */
+export async function resolveStorageSignature(
+  request: () => Promise<{ data: { signedUrl: string } | null; error: unknown }>,
+): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 20_000); });
+    const result = await Promise.race([request(), timeout]);
+    return result && !result.error && result.data?.signedUrl ? result.data.signedUrl : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }

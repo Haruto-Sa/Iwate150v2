@@ -59,6 +59,23 @@ describe("bounded camera recording", () => {
     await cancelled;
   });
 
+  it("録画形式の判定が例外でも写真撮影の初期化を中断しない", () => {
+    vi.mocked(MediaRecorder.isTypeSupported).mockImplementation(() => {
+      throw new DOMException("Recording unavailable", "NotSupportedError");
+    });
+    expect(getCameraRecordingMime()).toBeNull();
+    expect(MediaRecorder.isTypeSupported).toHaveBeenCalled();
+    expect(canvas.captureStream).not.toHaveBeenCalled();
+  });
+
+  it("最初の形式だけが例外なら、次の対応形式を選ぶ", () => {
+    vi.mocked(MediaRecorder.isTypeSupported).mockImplementationOnce(() => {
+      throw new DOMException("Unsupported codec", "NotSupportedError");
+    });
+    expect(getCameraRecordingMime()).toBe("video/webm");
+    expect(MediaRecorder.isTypeSupported).toHaveBeenCalledWith("video/webm");
+  });
+
   it("selects a supported format and returns the final chunk with earlier chunks", async () => {
     expect(getCameraRecordingMime()).toBe("video/webm");
     const recording = startCameraRecording(canvas, vi.fn(), vi.fn());
@@ -71,6 +88,54 @@ describe("bounded camera recording", () => {
     expect(result.size).toBe(9);
     expect(result.type).toBe("video/webm");
     expect(track.stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(["手動", "時間上限"])("停止要求前に届いた終了通知では動画を破棄し、再録画は%sで保存する", async mode => {
+    const interrupted = startCameraRecording(canvas, vi.fn(), vi.fn());
+    recorder.ondataavailable!({ data: new Blob(["incomplete"]) });
+    const lateStop = recorder.onstop!;
+    recorder.state = "inactive";
+    lateStop();
+    await expect(interrupted.result).rejects.toThrow("Recording interrupted");
+    expect(recorder.stop).not.toHaveBeenCalled();
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(track.onended).toBeNull();
+    expect(recorder.ondataavailable).toBeNull();
+    expect(recorder.onstop).toBeNull();
+    expect(recorder.onerror).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const next = startCameraRecording(canvas, vi.fn(), vi.fn());
+    lateStop();
+    recorder.ondataavailable!({ data: new Blob(["new"]) });
+    if (mode === "手動") {
+      next.stop();
+    } else {
+      await vi.advanceTimersByTimeAsync(CAMERA_VIDEO_MAX_MS - 1);
+      expect(recorder.stop).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(recorder.stop).toHaveBeenCalledOnce();
+    recorder.ondataavailable!({ data: new Blob(["end"]) });
+    recorder.onstop!();
+    const saved = await next.result;
+    expect(saved.type).toBe("video/webm");
+    expect(saved.size).toBe(6);
+    expect(track.stop).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("録画器の停止と終了通知の間に停止操作をしても未完成動画を確定しない", async () => {
+    const recording = startCameraRecording(canvas, vi.fn(), vi.fn());
+    recorder.ondataavailable!({ data: new Blob(["incomplete"]) });
+    const lateStop = recorder.onstop!;
+    recorder.state = "inactive";
+    recording.stop();
+    lateStop();
+    await expect(recording.result).rejects.toThrow("Recording interrupted");
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(recorder.onstop).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
 

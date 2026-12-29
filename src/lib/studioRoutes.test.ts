@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const state = vi.hoisted(() => ({
-  auth: vi.fn(), profile: vi.fn(), createSpot: vi.fn(), createEvent: vi.fn(),
+  auth: vi.fn(), eq: vi.fn(), profile: vi.fn(), createSpot: vi.fn(), createEvent: vi.fn(),
   updateSpot: vi.fn(), updateEvent: vi.fn(), deleteSpot: vi.fn(), deleteEvent: vi.fn(),
   fetchAdminSpotById: vi.fn(), fetchAdminEventById: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: state.auth }));
-vi.mock("@/lib/authServer", () => ({ fetchAppUserByIdentity: state.profile }));
+vi.mock("@/lib/authServer", () => ({
+  getServerAdminClient: () => ({ from: () => ({ select: () => ({ eq: state.eq }) }) }),
+}));
+import { accountSubject } from "./browserSessionId";
 vi.mock("@/lib/adminServer", () => ({
   ...state,
   AdminServerConfigError: class extends Error {},
@@ -30,8 +33,12 @@ const writes = [state.createSpot, state.createEvent, state.updateSpot, state.upd
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("AUTH_URL", "https://app.example");
-  state.auth.mockResolvedValue({ user: { id: "admin" } });
-  state.profile.mockResolvedValue({ role: "admin" });
+  vi.stubEnv("AUTH_SECRET", "studio-test-only");
+  state.auth.mockResolvedValue({ user: { id: accountSubject("admin", 1), appUserId: 1 } });
+  state.eq.mockImplementation((column, id) => ({
+    maybeSingle: column === "id" && id === 1 ? state.profile : async () => ({ data: null, error: null }),
+  }));
+  state.profile.mockResolvedValue({ data: { id: 1, auth_id: "admin", role: "admin" }, error: null });
   state.fetchAdminSpotById.mockResolvedValue({ id: 1 });
   state.fetchAdminEventById.mockResolvedValue({ id: 1 });
   for (const write of writes) write.mockResolvedValue({ id: 1 });
@@ -59,19 +66,37 @@ for (const item of cases) describe(item.name, () => {
   it("未認証・一般ユーザーには書き込ませない", async () => {
     state.auth.mockResolvedValue(null);
     expect((await item.handler(request(), context)).status).toBe(401);
-    state.auth.mockResolvedValue({ user: { id: "user" } });
-    state.profile.mockResolvedValue({ role: "user" });
+    state.auth.mockResolvedValue({ user: { id: accountSubject("user", 1), appUserId: 1 } });
+    state.profile.mockResolvedValue({ data: { id: 1, auth_id: "user", role: "user" }, error: null });
     expect((await item.handler(request(), context)).status).toBe(403);
     expect(item.db).not.toHaveBeenCalled();
   });
+  it("再登録後の管理者に対して旧セッションから操作させない", async () => {
+    state.auth.mockResolvedValue({ user: { id: accountSubject("admin", 2), appUserId: 2, role: "admin" } });
+    expect((await item.handler(request(), context)).status).toBe(403);
+    expect(state.eq).toHaveBeenCalledWith("id", 2);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(state.fetchAdminSpotById).not.toHaveBeenCalled();
+    expect(state.fetchAdminEventById).not.toHaveBeenCalled();
+  });
+  it.each([
+    { name: "DB障害", data: null, error: { message: "private DB error" } },
+    { name: "別人の管理者による番号再利用", data: { id: 1, auth_id: "other", role: "admin" }, error: null },
+  ])("$name は内部情報を漏らさず拒否する", async ({ data, error }) => {
+    state.profile.mockResolvedValue({ data, error });
+    const response = await item.handler(request(), context);
+    expect(response.status).toBe(403);
+    expect(await response.text()).not.toContain("private DB");
+    expect(item.db).not.toHaveBeenCalled();
+  });
   it("JWTの古い管理者ロールより現在のDB権限を優先する", async () => {
-    state.auth.mockResolvedValue({ user: { id: "admin", role: "admin" } });
-    state.profile.mockResolvedValue({ role: "user" });
+    state.auth.mockResolvedValue({ user: { id: accountSubject("admin", 1), appUserId: 1, role: "admin" } });
+    state.profile.mockResolvedValue({ data: { id: 1, auth_id: "admin", role: "user" }, error: null });
     expect((await item.handler(request(), context)).status).toBe(403);
     expect(item.db).not.toHaveBeenCalled();
   });
   it("JWTが一般ユーザーでもDBで昇格済みなら操作できる", async () => {
-    state.auth.mockResolvedValue({ user: { id: "admin", role: "user" } });
+    state.auth.mockResolvedValue({ user: { id: accountSubject("admin", 1), appUserId: 1, role: "user" } });
     expect((await item.handler(request(), context)).status).toBe(item.status);
     expect(item.db).toHaveBeenCalledOnce();
   });

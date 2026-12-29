@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { browserSessionId } from "./browserSessionId";
+import { accountSubject, browserSessionId } from "./browserSessionId";
 const expires = "2099-01-01T00:00:00.000Z";
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ identity: "A" as string | null, failure: false, location: { status: "inside", code: "03201", name: "盛岡市", boundaryDistanceMeters: 500 } as Record<string, unknown> }));
-vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: state.identity }, expires } : null }));
+const state = vi.hoisted(() => ({ appUserId: 1, identity: "A" as string | null, failure: false, location: { status: "inside", code: "03201", name: "盛岡市", boundaryDistanceMeters: 500 } as Record<string, unknown> }));
+vi.mock("@/auth", () => ({ auth: async () => state.identity ? { user: { id: accountSubject(state.identity, state.appUserId), appUserId: state.appUserId, role: "user" }, expires } : null }));
 vi.mock("./municipalBoundaryServer", () => ({ locateIwateMunicipality: async () => state.location }));
 const rows: Record<string, Record<string, unknown>[]> = { users: [], municipal_stamps: [] };
 /** @param table - テーブル @returns 所有者条件・一意制約を評価するDBモデル @example query("municipal_stamps"); */
@@ -33,18 +33,19 @@ function query(table: string) {
 vi.mock("./authServer", () => ({ getServerAdminClient: () => ({ from: query }) }));
 import { handleMunicipalStamps } from "./municipalStampApi";
 /** @param method - 操作 @param body - 本文 @param identity - 画面のセッション照合値 @returns API要求 @example request("GET"); */
-function request(method = "GET", body?: unknown, identity = state.identity ? browserSessionId(state.identity, expires) : "") {
+function request(method = "GET", body?: unknown, identity = state.identity ? browserSessionId(accountSubject(state.identity, state.appUserId), expires) : "") {
   return new Request("https://app.example/api/me/municipal-stamps", { method, headers: { origin: "https://app.example", "content-type": "application/json", "x-session-user": identity }, ...(body ? {body: JSON.stringify(body)} : {}) });
 }
 /** @returns 現在の測位fixture @example fix(); */
 function fix() { return { lat: 39.701234, lng: 141.154321, accuracy: 20, timestamp: Date.now(), saveLocation: true }; }
 beforeEach(() => {
+  state.appUserId = 1;
   vi.stubEnv("AUTH_SECRET", "synthetic-test-only-secret");
   vi.stubEnv("NEXTAUTH_SECRET", undefined);
   vi.stubEnv("AUTH_URL", "https://app.example");
   state.identity = "A"; state.failure = false;
   state.location = { status: "inside", code: "03201", name: "盛岡市", boundaryDistanceMeters: 500 };
-  rows.users = [{ id: 1, auth_id: "A" }, { id: 2, auth_id: "B" }];
+  rows.users = [{ id: 1, auth_id: "A", role: "user" }, { id: 2, auth_id: "B", role: "user" }];
   rows.municipal_stamps = [{ id: 1, user_id: 2, municipality_code: "03201", collected_on: "2026-01-01", approximate_lat: 39.7, approximate_lng: 141.15 }];
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -55,12 +56,33 @@ describe("市町村記録の本人境界", () => {
     expect((await handleMunicipalStamps(request())).status).toBe(401);
   });
   it("生の本人ID・他人・別期限の照合値では取得地点を開示しない", async () => {
-    for (const value of ["A", browserSessionId("B", expires), browserSessionId("A", "2099-01-02T00:00:00.000Z")]) {
+    for (const value of ["A", browserSessionId(accountSubject("B", 2), expires), browserSessionId(accountSubject("A", 1), "2099-01-02T00:00:00.000Z")]) {
       const response = await handleMunicipalStamps(request("GET", undefined, value));
       expect(response.status).toBe(409);
       expect(await response.json()).not.toHaveProperty("items");
     }
   });
+  it("再登録後の地点は旧Cookieで参照・追加・削除できず、新Cookieでも旧画面を拒否する", async () => {
+    const old = request().headers.get("x-session-user")!;
+    rows.users[0].id = 3;
+    rows.municipal_stamps.push({ ...rows.municipal_stamps[0], id: 2, user_id: 3 });
+    state.location.code = "03202";
+    const before = structuredClone(rows);
+    for (const [id, status] of [[1, 503], [3, 409]] as const) {
+      state.appUserId = id;
+      for (const req of [request("GET", undefined, old), request("POST", fix(), old), request("DELETE", { municipalityCode: "03201" }, old)]) {
+        const response = await handleMunicipalStamps(req);
+        expect(response.status).toBe(status);
+        const result = await response.json();
+        expect(result).not.toHaveProperty("items");
+        expect(result).not.toHaveProperty("item");
+        expect(rows).toEqual(before);
+      }
+    }
+    const { items } = await (await handleMunicipalStamps(request())).json();
+    expect(items).toEqual([expect.objectContaining({ id: 2, municipality_code: "03201" })]);
+  });
+
   it("一覧は本人のみ、位置付き応答をキャッシュしない", async () => {
     const response = await handleMunicipalStamps(request());
     expect(await response.json()).toEqual({ items: [] });

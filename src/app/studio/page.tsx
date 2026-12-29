@@ -2,7 +2,7 @@ import { BarChart3, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { StudioNav } from "@/components/studio/StudioNav";
-import { fetchAppUserByIdentity } from "@/lib/authServer";
+import { fetchSessionOwner } from "@/lib/sessionOwner";
 import { buildPageMetadata } from "@/lib/seo";
 import { fetchAdminDashboardStats, fetchManageableUsers } from "@/lib/adminDashboard";
 
@@ -22,12 +22,11 @@ export const metadata = buildPageMetadata({
  */
 export default async function StudioPage() {
   const session = await auth();
-  const identityId = session?.user?.id;
-  if (!identityId) {
+  if (!session?.user?.id) {
     notFound();
   }
 
-  const currentUser = await fetchAppUserByIdentity(identityId);
+  const currentUser = await fetchSessionOwner(session.user).catch(() => null);
   if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "super_admin")) {
     redirect("/studio/access?denied=1");
   }

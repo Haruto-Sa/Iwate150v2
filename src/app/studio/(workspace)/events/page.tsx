@@ -3,6 +3,7 @@ import { StudioEventsManager } from "@/components/studio/StudioEventsManager";
 import { fetchAdminEventById, fetchAdminEventsPage } from "@/lib/adminServer";
 import { buildPageMetadata } from "@/lib/seo";
 import { parseStudioEditParam, parseStudioPageParam, readSearchParamValue } from "@/lib/studioPageSearch";
+import { requireWorkspaceAccess } from "@/lib/studioWorkspaceAccess";
 import { fetchCities } from "@/lib/supabaseClient";
 
 type PageProps = {
@@ -29,6 +30,7 @@ export default async function StudioEventsPage({ searchParams }: PageProps) {
   const page = parseStudioPageParam(readSearchParamValue(resolved.page));
   const editId = parseStudioEditParam(readSearchParamValue(resolved.edit));
 
+  await requireWorkspaceAccess();
   const [eventsPage, cities, editingEvent] = await Promise.all([
     fetchAdminEventsPage(page, 20),
     fetchCities(),
